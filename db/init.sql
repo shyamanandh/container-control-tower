@@ -2,7 +2,7 @@
 -- Runs automatically on first start of the db container.
 
 CREATE TABLE IF NOT EXISTS vessels (
-    id             SERIAL PRIMARY KEY,
+    id             TEXT PRIMARY KEY,  -- the vessel id used in the EDI files, e.g. 'V004'
     name           TEXT NOT NULL,
     voyage         TEXT NOT NULL,
     status         TEXT NOT NULL CHECK (status IN ('arrived', 'working', 'departed')),
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS containers (
     direction    TEXT NOT NULL CHECK (direction IN ('export', 'import')),
     iso_type     TEXT,
     customer     TEXT,
-    vessel_id    INTEGER REFERENCES vessels (id)
+    vessel_id    TEXT  -- no foreign key: a CODECO can mention a vessel before its COPRAR is loaded
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -25,7 +25,11 @@ CREATE TABLE IF NOT EXISTS events (
     event_type   TEXT NOT NULL,
     timestamp    TIMESTAMP NOT NULL,
     location     TEXT,
-    source_file  TEXT
+    source_file  TEXT,
+    -- carried over from the Event model; validation (R2, R3) reads them from here
+    vessel_id    TEXT,
+    weight       INTEGER,
+    iso_type     TEXT
 );
 -- No foreign key on events.container_no on purpose: bad/unknown container numbers
 -- in EDI files must still be stored so validation can flag them.
@@ -38,7 +42,7 @@ CREATE TABLE IF NOT EXISTS yard_occupancy (
 
 CREATE TABLE IF NOT EXISTS edi_files (
     id           SERIAL PRIMARY KEY,
-    filename     TEXT NOT NULL,
+    filename     TEXT NOT NULL UNIQUE,
     message_type TEXT,
     received_at  TIMESTAMP DEFAULT now(),
     parse_status TEXT NOT NULL DEFAULT 'pending'
