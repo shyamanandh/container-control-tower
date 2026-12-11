@@ -56,5 +56,15 @@ class ParseFailure(BaseModel):
     message: str
 
 
+class Issue(BaseModel):
+    """One finding of the validation engine (a row in the issues table)."""
+
+    rule_id: str
+    severity: Literal["error", "warning"] = "error"
+    container_no: str | None = None
+    message: str
+    source_file: str | None = None
+
+
 class ParseError(Exception):
     """Raised inside the parsers for a structural problem; parse_text() catches it."""

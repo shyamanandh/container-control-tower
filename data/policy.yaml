@@ -15,3 +15,9 @@ daily_rates:
 
 # Risk model: predict N days after discharge (import) or gate-in (export)
 prediction_moment_days: 2
+
+# Validation rule R2: allowed gross weight of one container in kg (sample numbers, inclusive)
+validation:
+  weight_kg:
+    min: 1000
+    max: 35000

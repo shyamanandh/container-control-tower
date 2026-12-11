@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS issues (
     source_file  TEXT
 );
 
+-- Safety net against duplicate findings (NULL container_no rows, e.g. PARSE issues, are exempt).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_issues_unique ON issues (rule_id, container_no, source_file);
+
 CREATE TABLE IF NOT EXISTS risk_scores (
     container_no  TEXT PRIMARY KEY,
     score         DOUBLE PRECISION NOT NULL,

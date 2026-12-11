@@ -31,6 +31,20 @@ def test_letter_values_skip_multiples_of_eleven():
     assert (v["A"], v["B"], v["K"], v["L"], v["V"], v["Z"]) == (10, 12, 21, 23, 34, 38)
 
 
+def test_shape_check():
+    assert iso6346.has_valid_shape("CSQU3054383")
+    assert iso6346.has_valid_shape("ABCJ1234567") and iso6346.has_valid_shape("ABCZ1234567")
+    for bad in ("CSQU305438", "CSQX3054383", "csqu3054383", "CSQU3054383\n", " CSQU3054383"):
+        assert not iso6346.has_valid_shape(bad)
+
+
 def test_type_codes():
     assert iso6346.is_valid_type_code("22G1")
     assert not iso6346.is_valid_type_code("99X9")
+
+
+def test_type_codes_known_list_and_structure():
+    for real in ("22P1", "45U1", "22T0", "L5G1", "2EG0", "4CG0", "20H0"):
+        assert iso6346.is_valid_type_code(real), real
+    for fake in ("99X9", "2Z11", "4Q00", "ZZZZ", "7G1X", "2G19", "22G", "22G11", "22g1", ""):
+        assert not iso6346.is_valid_type_code(fake), fake

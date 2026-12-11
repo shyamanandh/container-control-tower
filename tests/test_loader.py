@@ -3,33 +3,12 @@ if it is not reachable. Each test works in its own throwaway schema, so real dat
 
 import json
 import shutil
-import uuid
 from pathlib import Path
 
-import psycopg
-import pytest
-
-from core import db
 from core.loader import PARSE_RULE_ID, load_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ["vessels", "containers", "events", "yard_occupancy", "edi_files", "issues"]
-
-
-@pytest.fixture
-def conn():
-    try:
-        admin = db.connect()
-    except psycopg.OperationalError:
-        pytest.skip("Postgres is not reachable (run: docker compose up -d db)")
-    schema = f"test_{uuid.uuid4().hex[:8]}"
-    admin.execute(f"CREATE SCHEMA {schema}")
-    connection = db.connect(schema)
-    db.init_schema(connection)
-    yield connection
-    connection.close()
-    admin.execute(f"DROP SCHEMA {schema} CASCADE")
-    admin.close()
 
 
 def count(conn, table, where="true"):
