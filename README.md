@@ -149,6 +149,7 @@ containers. Most of the dwell time in the simulator is random, which no feature 
   needs an hourly figure, or the previous day's.
 - **Imports only.** Export dwell is driven by the vessel schedule, not by anything a model can
   learn here. Exports get timelines and charges only.
+- **Selection by early exit shrinks the customer signal.** Customers with fast exits leave before the moment (about 50% of the fastest customers' containers, about 20% of the slowest), so they are not rows; the remaining rows show a smaller customer spread (positive rate 0.29 to 0.51). See `eval/diag_customer.py`.
 - **Cohort rule**: the newest imports (inside the free time + 1 day) are not in the training set.
 - The threshold and the model are trained on the vessels available at the snapshot; they are not
   retrained automatically.
