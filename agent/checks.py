@@ -1,0 +1,177 @@
+"""Self-check: is a drafted reply safe to show a reviewer? Plain code, no LLM.
+
+Rules (each failure is listed; any failure means the draft goes to a human):
+  numbers     every number, date and time in the draft must appear in the customer-safe facts
+              (which are built from tool results). Validated container numbers, other formats
+              of the SAME date, and the plain count of containers are allowed.
+  containers  every container number in the draft must be one we extracted and validated.
+  promises    no waive / discount / refund / guarantee language.
+  internals   no risk score, SHAP or feature names (the customer sees only the risk band word).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from agent.extract import find_candidates
+
+MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" \
+       r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+SLASH_DATE = re.compile(r"\b(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})\b")
+DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MON}\b(?:,?\s+(\d{{4}}))?",
+                       re.IGNORECASE)
+MONTH_DAY = re.compile(rf"\b{_MON}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?",
+                       re.IGNORECASE)
+TIME = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?\b")
+NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th)?(?![\w])")
+
+COUNT = re.compile(r"\b(\d+)(?!\.\d)\s+(?:[A-Za-z]+\s+){0,2}containers?\b", re.IGNORECASE)
+PROMISE_WORDS = re.compile(
+    r"\b(waive[sd]?|waiver|discount(?:ed|s)?|refund(?:ed|s)?|guarantee[sd]?|free of charge|"
+    r"no charge|write[- ]?off|compensat\w*|we promise|i promise)\b", re.IGNORECASE)
+INTERNAL_WORDS = re.compile(
+    r"\b(shap|risk score|probability|yard_occupancy_pct|moment_hour|vessel_gated_out_share|"
+    r"vessel_discharged_so_far|day_of_week|type_group|size_class|log-?odds)\b", re.IGNORECASE)
+
+
+@dataclass
+class Tokens:
+    dates: set[tuple] = field(default_factory=set)  # (year|None, month, day), all readings
+    date_groups: list[list[tuple]] = field(default_factory=list)  # alternative readings of one date
+    times: set[tuple] = field(default_factory=set)  # (hour, minute)
+    numbers: list[Decimal] = field(default_factory=list)
+    blocked_containers: list[str] = field(default_factory=list)
+
+
+def _date_ok(y, m, d) -> bool:
+    try:
+        date(y or 2000, m, d)
+        return True
+    except ValueError:
+        return False
+
+
+def _strip(text: str, tokens: Tokens, containers: set[str] | None) -> str:
+    """Pull container numbers, dates and times out of text (recording them); return the rest."""
+    for _written, cleaned in find_candidates(text):
+        if containers is not None and cleaned not in containers:
+            tokens.blocked_containers.append(cleaned)
+    text = re.sub(r"(?<![A-Za-z])[A-Za-z]{3}[UJZujz][\s\-._]*(?:\d[\s\-._]*){7}(?!\d)", " ", text)
+
+    def put_date(y, m, d, *more):
+        """One written date; `more` = other possible readings (12/03 = 12 March or 3 December)."""
+        group = [r for r in ((y, m, d), *more) if _date_ok(*r)]
+        if group:
+            tokens.date_groups.append(group)
+            tokens.dates.update(group)
+
+    def iso(m):
+        put_date(int(m[1]), int(m[2]), int(m[3]))
+        return " "
+
+    def slash(m):
+        a, b, y = int(m[1]), int(m[2]), int(m[3])
+        y += 2000 if y < 100 else 0
+        put_date(y, b, a, (y, a, b))  # day first, or month first: either may match
+        return " "
+
+    def dm(m):
+        put_date(int(m[3]) if m[3] else None, MONTHS[m[2][:3].lower()], int(m[1]))
+        return " "
+
+    def md(m):
+        put_date(int(m[3]) if m[3] else None, MONTHS[m[1][:3].lower()], int(m[2]))
+        return " "
+
+    text = ISO_DATE.sub(iso, text)
+    text = SLASH_DATE.sub(slash, text)
+    text = DAY_MONTH.sub(dm, text)
+    text = MONTH_DAY.sub(md, text)
+
+    def time(m):
+        tokens.times.add((int(m[1]), int(m[2])))
+        return " "
+
+    return TIME.sub(time, text)
+
+
+def _to_decimal(token: str) -> Decimal | None:
+    token = re.sub(r"(st|nd|rd|th)$", "", token).replace(",", "")
+    try:
+        return Decimal(token).normalize()
+    except InvalidOperation:
+        return None
+
+
+def tokenize(text: str, containers: set[str] | None = None) -> Tokens:
+    tokens = Tokens()
+    rest = _strip(text, tokens, containers)
+    tokens.numbers = [d for t in NUMBER.findall(rest) if (d := _to_decimal(t)) is not None]
+    return tokens
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _walk(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _walk(v)
+    elif value is not None and not isinstance(value, bool):
+        yield value
+
+
+def allowed_from_facts(facts: dict) -> Tokens:
+    """Everything the draft may mention: numbers, dates and times found in the facts."""
+    allowed = Tokens()
+    for leaf in _walk(facts):
+        text = format(leaf, "f") if isinstance(leaf, Decimal) else str(leaf)
+        part = tokenize(text)
+        allowed.dates |= part.dates
+        allowed.times |= part.times
+        allowed.numbers += part.numbers
+    return allowed
+
+
+@dataclass
+class CheckReport:
+    ok: bool
+    problems: list[str]
+
+
+def self_check(draft: str, facts: dict, containers: list[str]) -> CheckReport:
+    problems: list[str] = []
+    allowed = allowed_from_facts(facts)
+    # A plain count ("your 2 containers") is allowed ONLY next to the word container(s) and only
+    # if it is the real count. A bare "1.00" or "2" elsewhere is still checked against the facts.
+    def drop_true_count(m):
+        return m.group(0).replace(m.group(1), " ", 1) if int(m.group(1)) == len(containers) \
+            else m.group(0)
+
+    counted = COUNT.sub(drop_true_count, draft)
+    got = tokenize(counted, set(containers))
+    for c in dict.fromkeys(got.blocked_containers):
+        problems.append(f"container number {c} is not one we extracted and validated")
+    for group in got.date_groups:
+        if not any((ay == y or y is None) and am == m and ad == day
+                   for y, m, day in group for ay, am, ad in allowed.dates):
+            y, m, day = group[0]
+            problems.append(f"date {y or ''}-{m:02d}-{day:02d} is not in the tool results")
+    for h, mi in sorted(got.times - allowed.times):
+        problems.append(f"time {h:02d}:{mi:02d} is not in the tool results")
+    allowed_numbers = set(allowed.numbers)
+    for n in dict.fromkeys(got.numbers):
+        if n not in allowed_numbers:
+            problems.append(f"number {format(n, 'f')} is not in the tool results")
+    for m in PROMISE_WORDS.finditer(draft):
+        problems.append(f"promise or waiver language: '{m.group(0)}'")
+    for m in INTERNAL_WORDS.finditer(draft):
+        problems.append(f"internal model detail in a customer reply: '{m.group(0)}'")
+    return CheckReport(ok=not problems, problems=problems)

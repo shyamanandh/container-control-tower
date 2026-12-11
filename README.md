@@ -154,6 +154,58 @@ containers. Most of the dwell time in the simulator is random, which no feature 
 - The threshold and the model are trained on the vessels available at the snapshot; they are not
   retrained automatically.
 
+## Agent (Phase 7)
+
+`agent/graph.py` is a LangGraph graph: `extract -> scan -> classify -> gather -> draft ->
+self_check -> route`, then either the **human queue** (`needs_human`) or **approval** (`pending`,
+the graph pauses with `interrupt()`), then `log_decision`.
+
+- **Containers come from code, not the LLM** (`agent/extract.py`): a regex finds four letters + seven
+  digits in messy forms (`drfu 5211954`, `DRFU-521195-4`) and `core/iso6346.py` checks the digit.
+  A wrong check digit is never "fixed": the reply asks the customer to send it again (a fixed template).
+- **Tools** (`agent/tools.py`, no LLM): `get_timeline`, `calc_charges`, `get_risk`, `search_rules`.
+  A `ChargeError` (unknown size class, missing type) is caught and the case goes to a human.
+- **`as_of` defaults to the data snapshot time** (newest file received), never the wall clock.
+- **Intents**: `where_is`, `free_time`, `charges`, `other`. `other`, an unknown label or a confidence
+  below `agent.min_confidence` in `policy.yaml` (0.7) goes to a human.
+- **Numbers**: the drafting model only sees customer-safe *facts* built from tool results. After
+  drafting, `self_check` blocks the draft (and sends it to a human) if a number, date or time is
+  not in the facts, if a container number was not validated, or if it promises a waiver or
+  discount. Validated container numbers, other formats of the same date, and the true count
+  ("your 2 containers") are allowed.
+- **Risk wording** is relative to the base rate: a fixed function (`risk_band`, thresholds in
+  `policy.yaml`) maps the score to *lower than usual / about usual / higher than usual*. The model
+  gets only that phrase; the customer reply never shows the score or the SHAP reasons, and it adds
+  a fixed sentence that the estimate comes from a model on sample data with limited accuracy. The
+  reviewer sees the score and the reasons in the stored row.
+- **Drafts table is the source of truth.** Statuses: `needs_human`, `pending`, `approved`,
+  `edited`, `rejected`. `text` is the original draft and never changes; `final_text` is what is
+  "sent" (logging only). Every status change is a row in `draft_events` with a time and the
+  reviewer's note. `agent.decisions.log_decision` works from the row alone (it also works after a
+  restart) and is the same function the graph calls.
+- **Gemini failures** (`agent/llm.py`): 3 retries with exponential backoff on 429 / 5xx, calls at
+  least `GEMINI_MIN_SECONDS_BETWEEN_CALLS` apart (default 4). A missing key, a missing model name or
+  a lasting outage routes to the human queue with the reason `llm_unavailable`; the tool results
+  stay in the row.
+- **Knowledge base** (`data/kb/`, three documents, Chroma store in `chroma_db/`, git-ignored). It
+  holds no rates or free-day counts: those live only in `data/policy.yaml`. A test fails if any
+  number from the policy file appears in the KB. Embeddings use Chroma's default small ONNX model
+  (no PyTorch); it is downloaded once to `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2/`.
+- Try it: `python -m agent.cli "Hi, where is DRFU5211954?"` (needs `GEMINI_API_KEY` and `GEMINI_MODEL`).
+
+### Agent limitations
+- **No sender verification.** Anyone who knows a container number can ask about it, and the agent
+  does not check who the sender is or whether they own the container. A real system must.
+- **The injection scan is a keyword check and only a second line of defence.** The main defences
+  are structural: the email is a delimited data field, tools only receive validated container
+  numbers, numbers must come from tool results, and a human approves every reply.
+- **The number check compares values, not meaning.** A made-up "1.00" would pass if the facts
+  contain a 1 somewhere; the human approval step is the backstop.
+- **Pausing is in memory.** A paused graph run is lost on restart, but the `drafts` row survives and
+  a decision can still be recorded from it.
+- **Tools are chosen by code, not by the LLM** (safer and testable, less flexible).
+- Risk alerts are produced on demand (`run_risk_alert`); no automatic "high-risk" threshold exists yet.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong

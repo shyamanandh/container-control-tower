@@ -70,8 +70,36 @@ CREATE TABLE IF NOT EXISTS risk_scores (
 CREATE TABLE IF NOT EXISTS drafts (
     id            SERIAL PRIMARY KEY,
     trigger       TEXT NOT NULL,
-    text          TEXT NOT NULL,
+    text          TEXT NOT NULL,          -- the ORIGINAL draft; never changed ('' = no draft)
     confidence    DOUBLE PRECISION,
     status        TEXT NOT NULL DEFAULT 'pending',
+    reviewer_note TEXT
+);
+-- Phase 7: the drafts row is the source of truth (a decision works from the row alone).
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS final_text    TEXT;    -- text actually "sent"
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS email_text    TEXT;    -- the customer email (untrusted)
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS intent        TEXT;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS container_nos JSONB;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS route_reason  TEXT;    -- why it needs a human
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS state         JSONB;   -- tool results, risk, checks
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS as_of         TIMESTAMP;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS created_at    TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS updated_at    TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS decided_at    TIMESTAMPTZ;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conname = 'drafts_status_check' AND conrelid = 'drafts'::regclass) THEN
+        ALTER TABLE drafts ADD CONSTRAINT drafts_status_check
+            CHECK (status IN ('needs_human', 'pending', 'approved', 'edited', 'rejected'));
+    END IF;
+END $$;
+
+-- One row per status change of a draft, with a timestamp and the reviewer's note.
+CREATE TABLE IF NOT EXISTS draft_events (
+    id            SERIAL PRIMARY KEY,
+    draft_id      INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL,
+    at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     reviewer_note TEXT
 );

@@ -52,3 +52,15 @@ validation:
   weight_kg:
     min: 1000
     max: 35000
+
+# Agent (Phase 7)
+agent:
+  min_confidence: 0.7          # intent or draft confidence below this goes to the human queue
+  max_containers_per_email: 5  # more than this goes to a human
+  kb_top_k: 3                  # knowledge-base chunks given to the drafting step
+  # Risk wording is RELATIVE to the base rate (share of past imports that went over free time).
+  # ratio = score / base rate:  below the first number = lower than usual,
+  # above the second = higher than usual, in between = about usual.
+  risk_bands:
+    lower_below_ratio: 0.85
+    higher_above_ratio: 1.15

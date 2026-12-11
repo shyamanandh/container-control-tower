@@ -230,7 +230,8 @@ def save_model(exp: Experiment, snapshot, policy: dict, directory: Path = MODEL_
         "threshold": fx.threshold, "snapshot": snapshot.isoformat(),
         "prediction_moment_days": policy["prediction_moment_days"],
         "free_days_import": policy["free_days"]["import"],
-        "n_rows": exp.n_rows, "holdout_metrics": exp.holdout["xgboost"],
+        "n_rows": exp.n_rows, "base_rate": exp.balance["all"]["share"],
+        "holdout_metrics": exp.holdout["xgboost"],
     }
     (directory / f"{MODEL_VERSION}_meta.json").write_text(json.dumps(meta, indent=2), "utf-8")
     return path

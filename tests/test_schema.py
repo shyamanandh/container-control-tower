@@ -11,6 +11,7 @@ TABLES = [
     "issues",
     "risk_scores",
     "drafts",
+    "draft_events",
 ]
 
 
