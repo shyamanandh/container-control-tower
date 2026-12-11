@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:16
+    container_name: cct-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cct}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cct_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cct}
+    ports:
+      # Host port 5433 (5432 is often taken by a local Postgres). Inside Docker it is still 5432.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs only on the FIRST start (empty volume). To re-run: docker compose down -v
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cct} -d ${POSTGRES_DB:-cct}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

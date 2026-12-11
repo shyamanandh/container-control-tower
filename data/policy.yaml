@@ -1,0 +1,17 @@
+# SAMPLE POLICY. All values are made up for this demo, not a real terminal's tariff.
+# Real values are filled in Phase 5 (charges) and Phase 6 (risk model).
+# Code must read these values from here, never hardcode them.
+
+currency: USD
+
+free_days:
+  import: 4
+  export: 3
+
+# Daily rate per day over free time, by container size (sample numbers)
+daily_rates:
+  "20": 35
+  "40": 70
+
+# Risk model: predict N days after discharge (import) or gate-in (export)
+prediction_moment_days: 2

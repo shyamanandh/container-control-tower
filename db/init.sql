@@ -1,0 +1,70 @@
+-- Container Control Tower schema (single file, no migrations).
+-- Runs automatically on first start of the db container.
+
+CREATE TABLE IF NOT EXISTS vessels (
+    id             SERIAL PRIMARY KEY,
+    name           TEXT NOT NULL,
+    voyage         TEXT NOT NULL,
+    status         TEXT NOT NULL CHECK (status IN ('arrived', 'working', 'departed')),
+    arrival_time   TIMESTAMP,
+    export_cutoff  TIMESTAMP,
+    departure_time TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS containers (
+    container_no TEXT PRIMARY KEY,
+    direction    TEXT NOT NULL CHECK (direction IN ('export', 'import')),
+    iso_type     TEXT,
+    customer     TEXT,
+    vessel_id    INTEGER REFERENCES vessels (id)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id           SERIAL PRIMARY KEY,
+    container_no TEXT NOT NULL,
+    event_type   TEXT NOT NULL,
+    timestamp    TIMESTAMP NOT NULL,
+    location     TEXT,
+    source_file  TEXT
+);
+-- No foreign key on events.container_no on purpose: bad/unknown container numbers
+-- in EDI files must still be stored so validation can flag them.
+CREATE INDEX IF NOT EXISTS idx_events_container ON events (container_no, timestamp);
+
+CREATE TABLE IF NOT EXISTS yard_occupancy (
+    date          DATE PRIMARY KEY,
+    occupancy_pct NUMERIC(5, 2) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS edi_files (
+    id           SERIAL PRIMARY KEY,
+    filename     TEXT NOT NULL,
+    message_type TEXT,
+    received_at  TIMESTAMP DEFAULT now(),
+    parse_status TEXT NOT NULL DEFAULT 'pending'
+);
+
+CREATE TABLE IF NOT EXISTS issues (
+    id           SERIAL PRIMARY KEY,
+    rule_id      TEXT NOT NULL,
+    severity     TEXT NOT NULL,
+    container_no TEXT,
+    message      TEXT NOT NULL,
+    source_file  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS risk_scores (
+    container_no  TEXT PRIMARY KEY,
+    score         DOUBLE PRECISION NOT NULL,
+    top_reasons   JSONB,
+    model_version TEXT
+);
+
+CREATE TABLE IF NOT EXISTS drafts (
+    id            SERIAL PRIMARY KEY,
+    trigger       TEXT NOT NULL,
+    text          TEXT NOT NULL,
+    confidence    DOUBLE PRECISION,
+    status        TEXT NOT NULL DEFAULT 'pending',
+    reviewer_note TEXT
+);
