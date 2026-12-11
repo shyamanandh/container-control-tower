@@ -163,8 +163,16 @@ the graph pauses with `interrupt()`), then `log_decision`.
 - **Containers come from code, not the LLM** (`agent/extract.py`): a regex finds four letters + seven
   digits in messy forms (`drfu 5211954`, `DRFU-521195-4`) and `core/iso6346.py` checks the digit.
   A wrong check digit is never "fixed": the reply asks the customer to send it again (a fixed template).
-- **Tools** (`agent/tools.py`, no LLM): `get_timeline`, `calc_charges`, `get_risk`, `search_rules`.
-  A `ChargeError` (unknown size class, missing type) is caught and the case goes to a human.
+- **Tools** (`agent/tools.py`, no LLM): `get_timeline`, `calc_charges`, `free_time`, `get_risk`,
+  `search_rules`. A `ChargeError` (unknown size class, missing type, or an export reported not
+  loaded) is caught and the case goes to a human.
+- **What the model sees depends on the question.** `where_is`: the timeline only. `free_time`: the
+  timeline plus `free_days_remaining`, `free_time_ends_on` and `free_time_expired` (no charge
+  totals). `charges`: the timeline plus the charges. The free-time fields come from
+  `core.charges.free_time_status` (same day counter and policy free days as the charges): the last
+  free day is start date + free days; on it days used equals the free days and chargeable days are
+  0, the next day chargeable days are 1. The model never computes them. The risk band stays for
+  in-yard imports.
 - **`as_of` defaults to the data snapshot time** (newest file received), never the wall clock.
 - **Intents**: `where_is`, `free_time`, `charges`, `other`. `other`, an unknown label or a confidence
   below `agent.min_confidence` in `policy.yaml` (0.7) goes to a human.
@@ -172,7 +180,9 @@ the graph pauses with `interrupt()`), then `log_decision`.
   drafting, `self_check` blocks the draft (and sends it to a human) if a number, date or time is
   not in the facts, if a container number was not validated, or if it promises a waiver or
   discount. Validated container numbers, other formats of the same date, and the true count
-  ("your 2 containers") are allowed.
+  ("your 2 containers") are allowed. It also checks the draft *answers the question*: a
+  `free_time` draft must state the remaining free days or the end date, a `charges` draft must
+  state the total.
 - **Risk wording** is relative to the base rate: a fixed function (`risk_band`, thresholds in
   `policy.yaml`) maps the score to *lower than usual / about usual / higher than usual*. The model
   gets only that phrase; the customer reply never shows the score or the SHAP reasons, and it adds
@@ -199,8 +209,17 @@ the graph pauses with `interrupt()`), then `log_decision`.
 - **The injection scan is a keyword check and only a second line of defence.** The main defences
   are structural: the email is a delimited data field, tools only receive validated container
   numbers, numbers must come from tool results, and a human approves every reply.
-- **The number check compares values, not meaning.** A made-up "1.00" would pass if the facts
-  contain a 1 somewhere; the human approval step is the backstop.
+- **The number check cannot verify that a draft answers the question correctly.** It checks that
+  every number comes from the facts and (for `free_time` and `charges`) that the asked-for figure
+  is present, but not that the sentence around it is true or helpful. In the live demo the model
+  wrote "has 3 free days and days used is 29" for a container whose free time was long over: every
+  number was real and the draft still misled. It also compares values, not meaning (a made-up
+  "1.00" passes if the facts contain a 1). **Human approval is the safety net.**
+- **Exports reported not loaded are not priced.** `calc_charges` and `free_time_status` raise
+  `ChargeError("export reported not loaded; storage treatment depends on carrier terms")`, and the
+  agent routes charge and free-time questions about them to a human. The timeline still shows the
+  state, and a `where_is` answer may state it. Whether storage keeps running after a not-loaded
+  report depends on carrier terms that this sample policy does not model.
 - **Pausing is in memory.** A paused graph run is lost on restart, but the `drafts` row survives and
   a decision can still be recorded from it.
 - **Tools are chosen by code, not by the LLM** (safer and testable, less flexible).

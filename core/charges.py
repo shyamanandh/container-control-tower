@@ -8,7 +8,7 @@ calc_charges() and the Phase 6 label.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from pydantic import BaseModel
@@ -23,6 +23,17 @@ class ChargeError(Exception):
 
     Never guess a price: the caller (for example the agent) must send the case to a human.
     """
+
+
+NOT_LOADED_REASON = "export reported not loaded; storage treatment depends on carrier terms"
+
+
+def _guard(container: Timeline) -> None:
+    """Cases no tariff arithmetic can settle: they must go to a human, never to a guess."""
+    if container.direction not in ("import", "export"):
+        raise ChargeError(f"{container.container_no}: direction is unknown")
+    if container.direction == "export" and container.state == "not_loaded":
+        raise ChargeError(NOT_LOADED_REASON)
 
 
 # ------------------------------------------------------------------ day counting
@@ -125,8 +136,7 @@ def calc_charges(container: Timeline, policy: dict) -> ChargeResult:
     Raises ChargeError if the charge cannot be calculated; never guesses.
     """
     cp = parse_charge_policy(policy)
-    if container.direction not in ("import", "export"):
-        raise ChargeError(f"{container.container_no}: direction is unknown")
+    _guard(container)
     size = size_class(container.iso_type, cp)
     if size not in cp.base_rates:
         raise ChargeError(f"policy daily_rates has no rate for size class {size!r}")
@@ -161,3 +171,42 @@ def calc_charges(container: Timeline, policy: dict) -> ChargeResult:
         escalated_days=esc_days, base_rate=base_rate, escalated_rate=esc_rate,
         total=total.quantize(CENT, rounding=ROUND_HALF_UP), note=note,
     )
+
+
+# ------------------------------------------------------------------ free time
+class FreeTimeResult(BaseModel):
+    container_no: str
+    direction: str
+    free_days: int
+    days_used: int  # same day counter as the charges (days_used)
+    free_days_remaining: int  # free_days - days_used, never below 0
+    free_time_ends_on: date | None  # the LAST free calendar day (days_used == free_days that day)
+    free_time_expired: bool  # True once chargeable days are above 0 (the day AFTER ends_on)
+    ongoing: bool  # True = still in the yard, so these figures are as of as_of
+    note: str | None = None
+
+
+def free_time_status(container: Timeline, policy: dict) -> FreeTimeResult:
+    """Free time left, from the same day counter and policy free days as calc_charges.
+
+    The last free day is start date + free days: on that day days_used equals the free days and
+    chargeable days are 0; the next calendar day chargeable days are 1.
+    Needs no size class (free days do not depend on it). Raises ChargeError for the cases that
+    must go to a human (unknown direction, export reported not loaded).
+    """
+    cp = parse_charge_policy(policy)
+    _guard(container)
+    free = cp.free_days[container.direction]
+    start, end = container.dwell_start, container.dwell_end
+    if start is None or end is None:
+        return FreeTimeResult(
+            container_no=container.container_no, direction=container.direction, free_days=free,
+            days_used=0, free_days_remaining=free, free_time_ends_on=None,
+            free_time_expired=False, ongoing=container.ongoing,
+            note="the storage clock has not started (no discharge / gate-in event up to as_of)")
+    used = days_used(start, end)
+    return FreeTimeResult(
+        container_no=container.container_no, direction=container.direction, free_days=free,
+        days_used=used, free_days_remaining=max(0, free - used),
+        free_time_ends_on=start.date() + timedelta(days=free),
+        free_time_expired=chargeable_days(used, free) > 0, ongoing=container.ongoing)

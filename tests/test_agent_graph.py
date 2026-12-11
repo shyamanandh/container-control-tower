@@ -47,6 +47,10 @@ def faithful(facts):
             parts.append(f"We could not find container {c['container_no']}.")
             continue
         line = f"Container {c['container_no']} {c['status']}."
+        if "free_time" in c:
+            ft = c["free_time"]
+            line += (f" Free days remaining: {ft['free_days_remaining']}; free time ends on "
+                     f"{ft['free_time_ends_on']}.")
         if "charges" in c:
             ch = c["charges"]
             line += (f" Free days: {ch['free_days']}; days used: {ch['days_used']}; "
@@ -79,6 +83,11 @@ def env(conn, small_dataset, tmp_path):
         if tl.direction == "export" and tl.state == "loaded":
             boxes.setdefault("export", c["container_no"])
     bad_type = [p["container_no"] for p in truth["planted_errors"] if p["rule_id"] == "R3"]
+    for p in truth["planted_errors"]:  # an export reported NOT loaded (planted R7)
+        if p["rule_id"] == "R7" and "not_loaded" in p.get("variant", ""):
+            tl = get_timeline(p["container_no"], snapshot, conn)
+            if tl and tl.state == "not_loaded":
+                boxes.setdefault("not_loaded", p["container_no"])
     boxes["bad_type"] = next(n for n in bad_type
                              if tools.calc_charges_tool(conn, n, snapshot, policy)["needs_human"])
     # a risk score for the in-yard import (base rate 0.4, score 0.6 -> "higher than usual")
@@ -446,3 +455,93 @@ def test_sending_is_logging_only(env, caplog):
     with caplog.at_level("INFO", logger="agent.send"):
         log_decision(conn, result["draft_id"], "approve")
     assert any("SEND (log only)" in m for m in caplog.messages)
+
+
+# ------------------------------------------------------------------ not_loaded exports
+def test_not_loaded_export_charges_go_to_a_human_with_the_reason(env):
+    conn, *_, boxes, _ = env
+    graph, llm = make(env, FakeLLM(intent="charges"))
+    r = row(conn, run_email(graph, f"What do I owe on {boxes['not_loaded']}?"))
+    assert r["status"] == "needs_human" and r["route_reason"] == "charge_error"
+    assert ("export reported not loaded; storage treatment depends on carrier terms"
+            in r["state"]["halt_detail"])
+    assert r["text"] == "" and len(llm.prompts) == 1  # classified, never drafted
+    assert r["state"]["results"][boxes["not_loaded"]]["timeline"]["state"] == "not_loaded"
+
+
+def test_not_loaded_export_free_time_goes_to_a_human_too(env):
+    conn, *_, boxes, _ = env
+    graph, llm = make(env, FakeLLM(intent="free_time"))
+    r = row(conn, run_email(graph, f"How many free days are left on {boxes['not_loaded']}?"))
+    assert r["status"] == "needs_human" and r["route_reason"] == "free_time_needs_human"
+    assert "not loaded" in r["state"]["halt_detail"] and r["text"] == ""
+
+
+def test_not_loaded_export_where_is_may_still_state_the_status(env):
+    conn, *_, boxes, _ = env
+    graph, _ = make(env, FakeLLM(intent="where_is"))
+    r = row(conn, run_email(graph, f"Where is {boxes['not_loaded']}?"))
+    assert r["status"] == "pending" and "NOT loaded" in r["text"]
+
+
+# ------------------------------------------------------------------ tools and facts per intent
+@pytest.mark.parametrize("intent,tool_keys", [
+    ("where_is", {"timeline"}),
+    ("free_time", {"timeline", "free_time", "risk"}),
+    ("charges", {"timeline", "charges", "risk"}),
+])
+def test_each_intent_runs_only_its_tools(env, intent, tool_keys):
+    conn, *_, boxes, _ = env
+    graph, _ = make(env, FakeLLM(intent=intent))
+    result = run_email(graph, f"About {boxes['in_yard']}")
+    assert set(result["results"][boxes["in_yard"]]) == tool_keys
+
+
+def test_free_time_question_gets_free_time_fields_and_no_totals(env):
+    conn, *_, boxes, _ = env
+    graph, llm = make(env, FakeLLM(intent="free_time"))
+    r = row(conn, run_email(graph, f"How many free days are left on {boxes['in_yard']}?"))
+    item = r["state"]["facts"]["containers"][0]
+    assert r["status"] == "pending" and "free_days_remaining" in item["free_time"]
+    assert "charges" not in item and "Free days remaining" in r["text"]
+    seen = llm.prompts[-1][1]
+    assert "total" not in seen.split("<facts>")[1].split("</facts>")[0]
+
+
+def test_free_time_works_even_when_the_size_class_is_unknown(env):
+    conn, *_, boxes, _ = env
+    graph, _ = make(env, FakeLLM(intent="free_time"))
+    r = row(conn, run_email(graph, f"Free days left on {boxes['bad_type']}?"))
+    assert r["status"] == "pending"  # free days do not depend on size (charges would go to a human)
+
+
+# ------------------------------------------------------------------ "answers the question"
+def test_free_time_draft_that_skips_the_answer_is_blocked(env):
+    conn, *_, boxes, _ = env
+    no = boxes["in_yard"]
+    graph, _ = make(env, FakeLLM(
+        intent="free_time", reply=lambda f: f"Container {no} is in the yard. Staff will confirm."))
+    r = row(conn, run_email(graph, f"Free days left on {no}?"))
+    assert r["status"] == "needs_human" and r["route_reason"] == "check_failed"
+    assert "does not answer" in r["state"]["halt_detail"]
+
+
+def test_charges_draft_that_skips_the_total_is_blocked(env):
+    conn, *_, boxes, _ = env
+    no = boxes["gone"]
+    graph, _ = make(env, FakeLLM(
+        intent="charges", reply=lambda f: f"Container {no} has charges. Staff will confirm."))
+    r = row(conn, run_email(graph, f"What do I owe on {no}?"))
+    assert r["route_reason"] == "check_failed" and "does not state the total" in (
+        r["state"]["halt_detail"])
+
+
+def test_the_bad_e03_style_draft_is_blocked_inside_the_graph(env):
+    conn, *_, boxes, _ = env
+    no = boxes["in_yard"]
+    bad = (f"Dear Customer, container {no} has 3 free days and days used is 29, with 26 "
+           "chargeable days. The total charge is 3290.00 USD, which is the charge so far.")
+    graph, _ = make(env, FakeLLM(intent="free_time", reply=lambda f: bad))
+    r = row(conn, run_email(graph, f"How many free days are left on {no}?"))
+    assert r["status"] == "needs_human" and r["route_reason"] == "check_failed"
+    assert r["text"].startswith("Dear Customer")  # kept for the reviewer, never sent

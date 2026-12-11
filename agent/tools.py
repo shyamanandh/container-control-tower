@@ -13,7 +13,7 @@ from pathlib import Path
 
 import psycopg
 
-from core.charges import ChargeError, calc_charges
+from core.charges import ChargeError, calc_charges, free_time_status
 from core.timeline import get_timeline
 from ml.train import MODEL_DIR, MODEL_VERSION
 
@@ -51,6 +51,23 @@ def calc_charges_tool(
     except ChargeError as exc:  # unknown size class, missing type, bad policy, ...
         return {"ok": False, "found": True, "needs_human": True, "container_no": container_no,
                 "error": f"charge cannot be calculated: {exc}"}
+    return {"ok": True, "found": True, "needs_human": False, **result.model_dump(mode="json")}
+
+
+# ------------------------------------------------------------------ free_time
+def free_time_tool(
+    conn: psycopg.Connection, container_no: str, as_of: datetime, policy: dict
+) -> dict:
+    """Free days used / remaining / end date. Computed here, never by the model."""
+    tl = get_timeline(container_no, as_of, conn)
+    if tl is None:
+        return {"ok": False, "found": False, "needs_human": False,
+                "error": "unknown container", "container_no": container_no}
+    try:
+        result = free_time_status(tl, policy)
+    except ChargeError as exc:
+        return {"ok": False, "found": True, "needs_human": True, "container_no": container_no,
+                "error": f"free time cannot be determined: {exc}"}
     return {"ok": True, "found": True, "needs_human": False, **result.model_dump(mode="json")}
 
 

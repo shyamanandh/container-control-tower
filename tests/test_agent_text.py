@@ -1,10 +1,13 @@
 """Agent tests, no database and no Gemini: extraction, injection scan, self-check, LLM."""
 
+from datetime import datetime
+
 import pytest
 
 from agent import prompts
 from agent.checks import self_check
 from agent.extract import extract_containers
+from agent.facts import build_facts
 from agent.llm import (
     GeminiLLM,
     LLMUnavailable,
@@ -294,3 +297,122 @@ def test_parse_json_handles_fences_and_rejects_garbage():
             return '{"a": 1}'
 
     assert complete_json(Fixed(), "s", "u") == {"a": 1}
+
+
+# ------------------------------------------------------------------ "answers the question"
+CONTAINER = "DRFU5211954"
+FREE_FACTS = {"as_of": "2026-03-26 17:29", "containers": [{
+    "container_no": CONTAINER, "found": True,
+    "free_time": {"free_days": 3, "days_used": 1, "free_days_remaining": 2,
+                  "free_time_ends_on": "2026-03-28", "free_time_expired": False}}]}
+CHARGE_FACTS = {"as_of": "2026-03-26 17:29", "containers": [{
+    "container_no": CONTAINER, "found": True,
+    "charges": {"currency": "USD", "free_days": 4, "days_used": 10, "chargeable_days": 6,
+                "total": "490.00"}, "amount_is_so_far": True}]}
+
+
+def ask(intent, facts, draft):
+    return self_check(draft, facts, [CONTAINER], intent)
+
+
+def test_free_time_draft_must_state_remaining_days_or_the_end_date():
+    assert ask("free_time", FREE_FACTS, f"{CONTAINER} has 2 free days left.").ok
+    assert ask("free_time", FREE_FACTS, f"Free time for {CONTAINER} ends on 28 March 2026.").ok
+    r = ask("free_time", FREE_FACTS, f"{CONTAINER} has a total of 3 free days, 1 used.")
+    assert not r.ok and any("does not answer" in p for p in r.problems)
+    r = ask("free_time", FREE_FACTS, f"{CONTAINER} is in the yard as of 2026-03-26 17:29.")
+    assert not r.ok and any("does not answer" in p for p in r.problems)
+
+
+def test_zero_remaining_free_days_may_be_said_in_words():
+    facts = {"as_of": "2026-03-26 17:29", "containers": [{
+        "container_no": CONTAINER, "found": True,
+        "free_time": {"free_days": 4, "days_used": 4, "free_days_remaining": 0,
+                      "free_time_ends_on": "2026-03-26", "free_time_expired": False}}]}
+    assert ask("free_time", facts, f"{CONTAINER} has no free days left after today.").ok
+    assert ask("free_time", facts, f"{CONTAINER} has 0 free days left.").ok
+    assert not ask("free_time", facts, f"{CONTAINER} has 4 free days.").ok
+
+
+def test_charges_draft_must_state_the_total():
+    assert ask("charges", CHARGE_FACTS, f"The charge for {CONTAINER} so far is USD 490.00.").ok
+    assert ask("charges", CHARGE_FACTS, f"{CONTAINER}: 490 USD so far.").ok
+    r = ask("charges", CHARGE_FACTS, f"{CONTAINER} used 10 days, 6 chargeable, so far.")
+    assert not r.ok and any("does not state the total" in p for p in r.problems)
+
+
+def test_where_is_and_unknown_containers_need_no_total_or_free_days():
+    plain = {"as_of": "2026-03-26 17:29",
+             "containers": [{"container_no": CONTAINER, "found": False}]}
+    assert ask("free_time", plain, f"We could not find {CONTAINER}.").ok
+    assert ask("where_is", FREE_FACTS, f"{CONTAINER} is in the yard.").ok
+
+
+def test_the_bad_e03_draft_from_the_live_demo_is_blocked():
+    """Regression: the exact draft Gemini wrote that passed the number check but misled."""
+    bad = ("Dear Customer, as of 2026-03-26 17:29, container DRFU5211954 has 3 free days and "
+           "days used is 29, with 26 chargeable days. The total charge is 3290.00 USD, which is "
+           "the charge so far and still growing.")
+    expired = {"free_days": 3, "days_used": 29, "free_days_remaining": 0,
+               "free_time_ends_on": "2026-02-28", "free_time_expired": True}
+    # (a) the facts a free_time question now gets (no charge totals): numbers AND answer fail
+    only_free = {"as_of": "2026-03-26 17:29", "containers": [{
+        "container_no": CONTAINER, "found": True, "free_time": expired}]}
+    r = ask("free_time", only_free, bad)
+    assert not r.ok
+    assert any("number 3290 " in p for p in r.problems)
+    assert any("does not answer" in p for p in r.problems)
+    # (b) even if every number WERE in the facts (the old facts), the answer check alone blocks it
+    both = {"as_of": "2026-03-26 17:29", "containers": [{
+        "container_no": CONTAINER, "found": True, "free_time": expired,
+        "charges": {"total": "3290.00", "chargeable_days": 26, "days_used": 29,
+                    "free_days": 3, "currency": "USD"}}]}
+    r = ask("free_time", both, bad)
+    assert not r.ok and [p for p in r.problems if "does not answer" in p]
+    assert not [p for p in r.problems if "is not in the tool results" in p]
+
+
+# ------------------------------------------------------------------ facts per intent
+RESULTS = {CONTAINER: {
+    "timeline": {"ok": True, "found": True, "direction": "import", "state": "discharged",
+                 "events": [{"event_type": "discharged", "timestamp": "2026-03-16T11:04:00"}]},
+    "charges": {"ok": True, "total": "490.00", "currency": "USD", "free_days": 4, "days_used": 10,
+                "chargeable_days": 6, "ongoing": True},
+    "free_time": {"ok": True, "free_days": 4, "days_used": 10, "free_days_remaining": 0,
+                  "free_time_ends_on": "2026-03-20", "free_time_expired": True, "ongoing": True},
+    "risk": {"ok": True, "available": True, "band": "higher than usual", "score": 0.61,
+             "top_reasons": [{"feature": "customer"}]},
+}}
+WHEN = datetime(2026, 3, 26, 17, 29)
+
+
+def test_where_is_facts_are_the_timeline_only():
+    item = build_facts("where_is", [CONTAINER], RESULTS, WHEN)["containers"][0]
+    assert {"events", "status"} <= set(item)
+    assert not {"charges", "free_time", "risk"} & set(item)
+
+
+def test_free_time_facts_have_free_time_fields_and_no_charge_totals():
+    item = build_facts("free_time", [CONTAINER], RESULTS, WHEN)["containers"][0]
+    assert item["free_time"]["free_days_remaining"] == 0
+    assert item["free_time"]["free_time_ends_on"] == "2026-03-20"
+    assert "charges" not in item and "490.00" not in str(item)
+    assert item["risk"] == "higher than usual"  # the band stays for in-yard imports
+
+
+def test_charges_facts_have_the_charges_and_no_free_time_block():
+    item = build_facts("charges", [CONTAINER], RESULTS, WHEN)["containers"][0]
+    assert item["charges"]["total"] == "490.00" and "free_time" not in item
+    assert item["risk"] == "higher than usual"
+
+
+def test_facts_never_contain_the_score_or_reasons():
+    for intent in ("where_is", "free_time", "charges", "risk_alert"):
+        text = str(build_facts(intent, [CONTAINER], RESULTS, WHEN))
+        assert "0.61" not in text and "top_reasons" not in text and "customer" not in text
+
+
+def test_risk_band_is_only_for_in_yard_imports():
+    left = {CONTAINER: {**RESULTS[CONTAINER], "timeline": {
+        **RESULTS[CONTAINER]["timeline"], "state": "gated_out"}}}
+    assert "risk" not in build_facts("charges", [CONTAINER], left, WHEN)["containers"][0]

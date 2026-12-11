@@ -35,6 +35,9 @@ Use ONLY the facts in <facts> (JSON) and the notes in <kb>. Rules:
 - Never promise, waive, reduce or refund charges, and never promise a time. If asked for such
   things, say a member of staff will review the request.
 - If "amount_is_so_far" is true, say the amount is the charge so far and still growing.
+- Field meanings: "free_days_remaining" is the number of free days left; "free_time_ends_on" is the
+  last free day; "free_time_expired" is true once charges have started; "free_days" is the total
+  free days allowed and "days_used" the days already used.
 - State that the information is as of the "as_of" time in <facts>.
 - Keep it under 120 words. Plain text, no markdown.
 Answer with JSON only:

@@ -4,16 +4,18 @@ TEST_POLICY has the same numbers as the sample data/policy.yaml, but it is writt
 these tests do not change if someone edits the sample policy.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
 from core.charges import (
+    NOT_LOADED_REASON,
     ChargeError,
     calc_charges,
     chargeable_days,
     days_used,
+    free_time_status,
     parse_charge_policy,
     size_class,
 )
@@ -213,3 +215,110 @@ def test_real_policy_file_has_valid_charge_settings():
     assert set(cp.base_rates) == {"20", "40"}
     assert cp.escalation_after is not None and set(cp.escalated_rates) == {"20", "40"}
     assert all(isinstance(rate, Decimal) for rate in cp.base_rates.values())
+
+
+# ---------------------------------------------------------------------------------------
+# Exports reported not loaded: no guess, a human decides (carrier terms)
+# ---------------------------------------------------------------------------------------
+def not_loaded_export(as_of=None):
+    events = [TimelineEvent(event_type="gate_in", timestamp=dt(2, 9)),
+              TimelineEvent(event_type="not_loaded", timestamp=dt(8, 9))]
+    return build_timeline("CSQU3054383", "export", events, as_of or dt(20), iso_type="42G1")
+
+
+def test_export_reported_not_loaded_raises_with_a_clear_reason():
+    t = not_loaded_export()
+    assert t.state == "not_loaded"
+    with pytest.raises(ChargeError) as err:
+        calc_charges(t, TEST_POLICY)
+    assert str(err.value) == NOT_LOADED_REASON == (
+        "export reported not loaded; storage treatment depends on carrier terms")
+
+
+def test_not_loaded_is_checked_even_when_the_size_class_is_also_unknown():
+    events = [TimelineEvent(event_type="gate_in", timestamp=dt(2)),
+              TimelineEvent(event_type="not_loaded", timestamp=dt(8))]
+    t = build_timeline("CSQU3054383", "export", events, dt(20), iso_type="99X9")
+    with pytest.raises(ChargeError, match="not loaded"):
+        calc_charges(t, TEST_POLICY)
+
+
+def test_an_export_that_is_loaded_later_is_charged_normally():
+    events = [TimelineEvent(event_type="gate_in", timestamp=dt(2, 9)),
+              TimelineEvent(event_type="not_loaded", timestamp=dt(8, 9)),
+              TimelineEvent(event_type="loaded", timestamp=dt(12, 9))]
+    t = build_timeline("CSQU3054383", "export", events, dt(20), iso_type="42G1")
+    assert t.state == "loaded" and calc_charges(t, TEST_POLICY).days_used == 10
+
+
+def test_the_not_loaded_rule_does_not_touch_other_states():
+    t = timeline("export", "42G1", "gate_in", dt(2, 9), as_of=dt(4))  # gated in, not reported
+    assert calc_charges(t, TEST_POLICY).ongoing is True
+
+
+# ---------------------------------------------------------------------------------------
+# Free time: remaining days, last free day, expired (same day counter as the charges)
+# ---------------------------------------------------------------------------------------
+def import_at(as_of):
+    """Import discharged Mon 03-02 22:30 (free days 4), still in the yard at `as_of`."""
+    return timeline("import", "42G1", "discharged", dt(2, 22, 30), as_of=as_of)
+
+
+def test_free_time_boundary_last_free_day_then_the_next_day():
+    last_day = import_at(dt(6, 0, 15))  # Fri 03-06 = start + 4 days
+    free = free_time_status(last_day, TEST_POLICY)
+    assert str(free.free_time_ends_on) == "2026-03-06"
+    assert free.days_used == free.free_days == 4
+    assert free.free_days_remaining == 0 and free.free_time_expired is False
+    assert calc_charges(last_day, TEST_POLICY).chargeable_days == 0  # still nothing to pay
+    next_day = import_at(dt(7, 0, 15))  # Sat 03-07
+    free2 = free_time_status(next_day, TEST_POLICY)
+    assert free2.days_used == 5 and free2.free_time_expired is True
+    assert free2.free_days_remaining == 0 and str(free2.free_time_ends_on) == "2026-03-06"
+    assert calc_charges(next_day, TEST_POLICY).chargeable_days == 1
+
+
+@pytest.mark.parametrize("as_of,remaining", [
+    (dt(2, 23, 0), 4), (dt(3, 8), 3), (dt(4, 8), 2), (dt(5, 8), 1), (dt(6, 8), 0)])
+def test_free_days_remaining_counts_down_by_calendar_day(as_of, remaining):
+    assert free_time_status(import_at(as_of), TEST_POLICY).free_days_remaining == remaining
+
+
+def test_expired_always_agrees_with_calc_charges():
+    for hours in range(0, 24 * 12, 7):
+        as_of = datetime(2026, 3, 2, 22, 30) + timedelta(hours=hours)
+        t = import_at(as_of)
+        ft, ch = free_time_status(t, TEST_POLICY), calc_charges(t, TEST_POLICY)
+        assert ft.days_used == ch.days_used and ft.free_days == ch.free_days
+        assert ft.free_time_expired == (ch.chargeable_days > 0)
+        assert ft.free_days_remaining == max(0, ch.free_days - ch.days_used)
+
+
+def test_export_free_time_uses_the_export_free_days():
+    t = timeline("export", "42G1", "gate_in", dt(2, 9), as_of=dt(3, 9))
+    ft = free_time_status(t, TEST_POLICY)
+    assert ft.free_days == 3 and ft.free_days_remaining == 2
+    assert str(ft.free_time_ends_on) == "2026-03-05"
+
+
+def test_free_time_needs_no_size_class():
+    t = timeline("import", "99X9", "discharged", dt(2, 9), as_of=dt(3, 9))
+    assert free_time_status(t, TEST_POLICY).free_days_remaining == 3  # charges would raise
+
+
+def test_free_time_for_a_not_loaded_export_goes_to_a_human():
+    with pytest.raises(ChargeError, match="not loaded"):
+        free_time_status(not_loaded_export(), TEST_POLICY)
+
+
+def test_free_time_clock_not_started_and_unknown_direction():
+    t = build_timeline("CSQU3054383", "import", [], dt(5), iso_type="42G1")
+    ft = free_time_status(t, TEST_POLICY)
+    assert ft.free_time_ends_on is None and ft.free_days_remaining == 4 and ft.note
+    with pytest.raises(ChargeError):
+        free_time_status(build_timeline("CSQU3054383", None, [], dt(5)), TEST_POLICY)
+
+
+def test_free_time_reads_the_policy_not_a_constant():
+    changed = {**TEST_POLICY, "free_days": {"import": 6, "export": 3}}
+    assert free_time_status(import_at(dt(3, 8)), changed).free_days_remaining == 5

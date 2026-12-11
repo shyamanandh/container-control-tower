@@ -150,19 +150,27 @@ def build_graph(deps: Deps):
             return out
         as_of, intent = as_of_of(state), state.get("intent")
         results: dict = {}
+        # Tools per question: where_is = timeline; free_time = + free time; charges = + charges.
+        # With no usable intent (a human is needed anyway) run everything for the reviewer.
+        want_charges = intent in (None, "other", "charges", "risk_alert")
+        want_free = intent in (None, "other", "free_time")
+        want_risk = intent != "where_is"
         for no in state["containers"]:
             r = {"timeline": tools.get_timeline_tool(deps.conn, no, as_of)}
-            if intent != "where_is":
+            if want_charges:
                 r["charges"] = tools.calc_charges_tool(deps.conn, no, as_of, deps.policy)
+            if want_free:
+                r["free_time"] = tools.free_time_tool(deps.conn, no, as_of, deps.policy)
+            if want_risk:
                 kwargs = {"model_dir": deps.model_dir} if deps.model_dir else {}
                 r["risk"] = tools.get_risk_tool(deps.conn, no, deps.policy, **kwargs)
             results[no] = r
         out["results"] = results
-        broken = [no for no, r in results.items()
-                  if (r.get("charges") or {}).get("needs_human")]
-        if broken:
-            out.update(_halt(state, "charge_error",
-                             "; ".join(results[no]["charges"]["error"] for no in broken)))
+        for tool, reason in (("charges", "charge_error"), ("free_time", "free_time_needs_human")):
+            broken = [no for no, r in results.items() if (r.get(tool) or {}).get("needs_human")]
+            if broken and (tool == "charges" and want_charges or tool == "free_time" and want_free):
+                out.update(_halt(state, reason,
+                                 "; ".join(results[no][tool]["error"] for no in broken)))
         return out
 
     def draft(state: State) -> dict:
@@ -208,7 +216,8 @@ def build_graph(deps: Deps):
         out: dict = {"path": ["self_check"]}
         if state.get("halt") or state.get("draft_kind") != "llm":
             return out
-        report = self_check(state["draft"], state["facts"], state["containers"])
+        report = self_check(state["draft"], state["facts"], state["containers"],
+                            state.get("intent"))
         out["check"] = {"ok": report.ok, "problems": report.problems}
         if not report.ok:
             out.update(_halt(state, "check_failed", "; ".join(report.problems)))

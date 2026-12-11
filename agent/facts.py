@@ -22,6 +22,8 @@ EVENT_TEXT = {
     "discharged": "discharged from the vessel", "loaded": "loaded on the vessel",
     "not_loaded": "reported as not loaded",
 }
+FREE_TIME_KEYS = ("free_days", "days_used", "free_days_remaining", "free_time_ends_on",
+                  "free_time_expired", "note")
 CHARGE_KEYS = ("currency", "free_days", "days_used", "chargeable_days", "base_days", "base_rate",
                "escalated_days", "escalated_rate", "total", "note")
 
@@ -44,11 +46,21 @@ def build_facts(intent: str | None, containers: list[str], results: dict, as_of:
         item.update(found=True, direction=tl["direction"], status=STATE_TEXT[tl["state"]],
                     events=[{"what": EVENT_TEXT.get(e["event_type"], e["event_type"]),
                              "at": fmt_time(e["timestamp"])} for e in tl["events"]])
-        if intent in ("free_time", "charges", "risk_alert"):
+        # What the model sees depends on the question (it cannot use what it is not given):
+        #   where_is  -> the timeline only
+        #   free_time -> the timeline + the free-time fields (NO charge totals)
+        #   charges   -> the timeline + the charges
+        if intent == "free_time":
+            ft = r.get("free_time") or {}
+            if ft.get("ok"):
+                item["free_time"] = {k: ft[k] for k in FREE_TIME_KEYS if ft.get(k) is not None}
+                item["still_in_yard"] = bool(ft["ongoing"])
+        elif intent in ("charges", "risk_alert"):
             ch = r.get("charges") or {}
             if ch.get("ok"):
                 item["charges"] = {k: ch[k] for k in CHARGE_KEYS if ch.get(k) is not None}
                 item["amount_is_so_far"] = bool(ch["ongoing"])
+        if intent in ("free_time", "charges", "risk_alert"):
             risk = r.get("risk") or {}
             in_yard = tl["direction"] == "import" and tl["state"] == "discharged"
             if risk.get("available") and in_yard:

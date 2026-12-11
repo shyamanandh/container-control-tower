@@ -6,6 +6,8 @@ Rules (each failure is listed; any failure means the draft goes to a human):
               of the SAME date, and the plain count of containers are allowed.
   containers  every container number in the draft must be one we extracted and validated.
   promises    no waive / discount / refund / guarantee language.
+  answers     a free_time draft states the remaining free days or the end date; a charges draft
+              states the total (it can only check that the answer is THERE, not that it is right)
   internals   no risk score, SHAP or feature names (the customer sees only the risk band word).
 """
 
@@ -146,7 +148,46 @@ class CheckReport:
     problems: list[str]
 
 
-def self_check(draft: str, facts: dict, containers: list[str]) -> CheckReport:
+NO_FREE_TIME_LEFT = re.compile(r"\bno (?:more |remaining )?free (?:days?|time)\b", re.IGNORECASE)
+
+
+def answers_question(
+    intent: str | None, draft: str, facts: dict, containers: set[str]
+) -> list[str]:
+    """Does the draft contain what was asked? (Only that it is THERE, not that it is right.)
+
+    free_time: for every container, the remaining free days or the end date of the free time.
+    charges:   for every container, the total.
+    """
+    if intent not in ("free_time", "charges"):
+        return []
+    got = tokenize(draft, containers)
+    numbers = set(got.numbers)
+    problems = []
+    for item in facts.get("containers", []):
+        no = item.get("container_no")
+        if intent == "free_time" and "free_time" in item:
+            ft = item["free_time"]
+            remaining = Decimal(str(ft["free_days_remaining"])).normalize()
+            ends = ft.get("free_time_ends_on")
+            has_end = bool(ends) and any(
+                (y is None or y == int(ends[:4])) and m == int(ends[5:7]) and d == int(ends[8:10])
+                for group in got.date_groups for y, m, d in group)
+            says_none = remaining == 0 and NO_FREE_TIME_LEFT.search(draft)
+            if remaining not in numbers and not has_end and not says_none:
+                problems.append(f"does not answer the question for {no}: the draft states neither "
+                                "the remaining free days nor the date free time ends")
+        if intent == "charges" and "charges" in item:
+            total = Decimal(str(item["charges"]["total"])).normalize()
+            if total not in numbers:
+                problems.append(f"does not answer the question for {no}: "
+                                "the draft does not state the total")
+    return problems
+
+
+def self_check(
+    draft: str, facts: dict, containers: list[str], intent: str | None = None
+) -> CheckReport:
     problems: list[str] = []
     allowed = allowed_from_facts(facts)
     # A plain count ("your 2 containers") is allowed ONLY next to the word container(s) and only
@@ -174,4 +215,5 @@ def self_check(draft: str, facts: dict, containers: list[str]) -> CheckReport:
         problems.append(f"promise or waiver language: '{m.group(0)}'")
     for m in INTERNAL_WORDS.finditer(draft):
         problems.append(f"internal model detail in a customer reply: '{m.group(0)}'")
+    problems += answers_question(intent, draft, facts, set(containers))
     return CheckReport(ok=not problems, problems=problems)
