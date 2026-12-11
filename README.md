@@ -88,6 +88,71 @@ Worked example (sample policy: 20 ft import, 4 free days, 35/day, then 70/day af
 days): discharged Mon 03-02 11:00, gated out Tue 03-17 16:00 = 15 days used, 11 chargeable =
 5 x 35 + 6 x 70 = **595.00**.
 
+## Risk model (imports only)
+
+Goal: two days after an import container is discharged, estimate the chance it will go over its
+free days (so someone can warn the customer while there is still time).
+
+- **Prediction moment** M = discharge + `prediction_moment_days` (2, from `data/policy.yaml`).
+- **Rows**: imports discharged, with M already passed, and not yet gated out at M.
+- **Label** = `chargeable_days(days_used(discharge, end), free_days) > 0`, using the same shared
+  functions as the charge calculator (`end` = gate-out, or the snapshot if still in the yard).
+- **Cohort rule**: a container becomes a training row only if its discharge date is at least
+  `free days + 1` days before the snapshot date. Then its label is certain (it already left, or it
+  is already past its free days). Without this rule the newest containers would be biased towards
+  "not over", because the ones that left early are certain and the ones still waiting are not.
+- **Features** (all known at M): `customer`, `type_group`, `size_class`, `day_of_week`,
+  `moment_hour`, `yard_occupancy_pct` (of the day of M), `vessel_discharged_so_far` and
+  `vessel_gated_out_share` (that vessel's imports discharged / already gated out by M). No vessel id
+  is used, because the model is tested on vessels it has never seen.
+- **No leakage**: features use events up to M only. Tests rewrite everything after M and poison the
+  occupancy of later days; the features must not change. The answer key is never read by `ml/`.
+- **Split by vessel**: about a quarter of the vessels are a held-out test set (fixed seed); of the
+  rest, some vessels are used for early stopping and for choosing the alert threshold (max F1). The
+  test vessels are never used for tuning. A 5-fold cross-validation by vessel is also reported.
+- **Models compared**: majority class, logistic regression on `yard_occupancy_pct` + `moment_hour`,
+  XGBoost on all features, and XGBoost without customer / vessel features (ablation).
+- **Explanations**: the top 3 SHAP reasons per container, with real feature names. We use
+  XGBoost's own exact TreeSHAP; `shap.TreeExplainer` did not add up for this model's categorical
+  splits, so it is not used.
+
+Commands: `python -m eval.eval_model` (full report), `python -m ml.train` (train and save
+`models/risk_v1.json`, git-ignored), `python -m ml.score` (write `risk_scores` for imports still in
+the yard).
+
+Results on the clean seed-42 data (1,419 rows, 42 vessels, 37.6% over their free days;
+10 test vessels, 355 rows, 34.9% positive):
+
+| Model (test vessels) | ROC-AUC | PR-AUC | Precision | Recall | F1 | 5-fold ROC-AUC |
+|---|---|---|---|---|---|---|
+| Majority class | 0.500 | 0.349 | n/a | 0.000 | 0.000 | 0.500 +/- 0.000 |
+| Logistic (occupancy + hour) | 0.553 | 0.370 | 0.407 | 0.726 | 0.522 | 0.561 +/- 0.016 |
+| XGBoost, all features | 0.619 | 0.470 | 0.392 | 0.823 | 0.531 | 0.600 +/- 0.027 |
+| XGBoost, no customer/vessel | 0.603 | 0.446 | 0.377 | 0.863 | 0.525 | 0.590 +/- 0.031 |
+
+**Honest reading: the model is weak.** XGBoost beats the logistic baseline on ROC-AUC (+0.066 on
+the test vessels, +0.039 +/- 0.023 in cross-validation), which passes our rule (it must win on the
+test vessels and its fold-by-fold gain must exceed the fold-to-fold spread). But the gain is
+small: precision is 0.39 against a base rate of 0.35, so a lot of the F1 comes from flagging most
+containers. Most of the dwell time in the simulator is random, which no feature can predict.
+
+### Risk model limitations
+- **It partly relearns the simulator.** Labels come from our own simulator, where dwell is built
+  from customer slowness, vessel delay, yard occupancy, random holds and a weekend slip. Any
+  pattern the model finds is a pattern we put there; this is not evidence about a real terminal.
+- **Clean data is the easy case**, and the sample is small (about 1,400 rows from 42 vessels), so
+  the numbers have wide error bars (see the spread over folds). Noisy data comes in Phase 9.
+- **Yard occupancy of the day of M may include hours after M on real data.** The occupancy table
+  has one number per calendar day. In the simulator that number comes from the vessel schedule and
+  does not depend on what the containers do, so it is safe here. If a real system recorded an
+  end-of-day figure, using it for a prediction made at 09:00 would leak the afternoon. Real data
+  needs an hourly figure, or the previous day's.
+- **Imports only.** Export dwell is driven by the vessel schedule, not by anything a model can
+  learn here. Exports get timelines and charges only.
+- **Cohort rule**: the newest imports (inside the free time + 1 day) are not in the training set.
+- The threshold and the model are trained on the vessels available at the snapshot; they are not
+  retrained automatically.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong
