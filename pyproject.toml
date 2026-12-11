@@ -13,3 +13,6 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "db: needs the Postgres container (docker compose up -d db); skip with -m 'not db'",
+]

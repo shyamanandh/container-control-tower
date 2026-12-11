@@ -1,17 +1,48 @@
-# SAMPLE POLICY. All values are made up for this demo, not a real terminal's tariff.
-# Real values are filled in Phase 5 (charges) and Phase 6 (risk model).
-# Code must read these values from here, never hardcode them.
+# SAMPLE POLICY. All values AND the day-counting rule below are made up for this demo,
+# not a real terminal's tariff. Code must read these values from here, never hardcode them.
 
 currency: USD
 
+# ---------------------------------------------------------------------------------------
+# HOW DAYS ARE COUNTED (used by core/charges.py::days_used, for charges and for the Phase 6 label)
+#   - The clock starts at the discharge (import) or the gate-in (export).
+#   - Calendar days, midnight to midnight. The day of discharge / gate-in is day 0 and is NOT
+#     counted. Day 1 is the next calendar date.
+#   - Any part of a calendar day counts as a full day, and the day of gate-out (import) or of
+#     loading (export) counts as used.
+#       days_used = (end date - start date) in calendar days
+#       chargeable days = max(0, days_used - free days)
+#   - If the container is still in the yard, the end is the as_of time ("charges so far").
+#   Example: discharged Mon 22:30, gated out Fri 00:15 = 4 days used, although only about
+#   3 days 2 hours have passed (Fri counts as day 4). A late-night start loses most of day 0.
+# ---------------------------------------------------------------------------------------
+
+# Free days, counted as above
 free_days:
   import: 4
   export: 3
 
-# Daily rate per day over free time, by container size (sample numbers)
+# Daily rate per chargeable day, by container size class (sample numbers).
+# Write money as plain numbers like 35 or 35.50; it is read as an exact Decimal, never a float.
 daily_rates:
   "20": 35
   "40": 70
+
+# At most ONE escalation tier (delete this whole block for no escalation).
+# Chargeable days 1..after_chargeable_days use daily_rates; later chargeable days use the
+# rates below.
+escalation:
+  after_chargeable_days: 5
+  daily_rates:
+    "20": 70
+    "40": 140
+
+# Size class of a container = a lookup on the FIRST character of its ISO size/type code
+# (2 = 20 ft, 4 = 40 ft, L = 45 ft). A code not listed here is an error, not a guess.
+size_class_by_length_code:
+  "2": "20"
+  "4": "40"
+  "L": "40"
 
 # Risk model: predict N days after discharge (import) or gate-in (export)
 prediction_moment_days: 2

@@ -8,6 +8,13 @@ from simulator.generate import generate
 from simulator.models import SimConfig
 
 
+def pytest_collection_modifyitems(items):
+    """Every test that uses the `conn` fixture needs Postgres: mark it `db` automatically."""
+    for item in items:
+        if "conn" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.db)
+
+
 @pytest.fixture(scope="session")
 def small_dataset(tmp_path_factory):
     """A small simulator run (8 vessels) shared by the parser, loader and validation tests."""

@@ -17,7 +17,8 @@ copy .env.example .env      # then edit .env
 docker compose up -d db     # Postgres on localhost:5433
 .venv\Scripts\python -m simulator.generate --seed 42   # synthetic EDI files -> data/generated/clean
 .venv\Scripts\python -m core.loader                    # parse them and load into Postgres (safe to re-run)
-.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest                         # everything (needs the database)
+.venv\Scripts\python -m pytest -m "not db"             # fast tests only, no database needed
 .venv\Scripts\ruff check .
 ```
 
@@ -53,6 +54,40 @@ it), otherwise a late file would flag every export on the vessel.
 rules look for, so catching them is expected. The noisy set (Phase 9), with error types the
 rules do not cover, is the real test.
 
+## Timelines and charges
+
+> **SAMPLE POLICY.** The day-counting rule below, the free days, the daily rates, the escalation
+> tier and the size classes are all made-up demo values in `data/policy.yaml`. They are not a real
+> terminal's tariff.
+
+**Timeline** (`core/timeline.py`). `get_timeline(container_no, as_of)` returns a container's state
+and dwell as known at `as_of`. Every timeline function ignores events after `as_of`, so the risk
+model can never see the future. States: `expected`, `gated_in`, `loaded`, `discharged`,
+`gated_out`, the exception state `not_loaded`, and `unknown` (nothing visible yet). Dwell is
+discharge to gate-out for imports and gate-in to loaded for exports; if the container has not left
+yet the dwell runs to `as_of` and `ongoing` is true.
+
+**Charges** (`core/charges.py`). `calc_charges(timeline, policy)` uses Python `Decimal` (never
+float), and the LLM never does this math. It returns free days, days used, chargeable days, the
+rate(s), the total and an `ongoing` flag (still in the yard = the charge so far).
+
+**How days are counted.** One function, `days_used(start, end)`, is used by both the charge
+calculation and the Phase 6 "over free time" label:
+1. The day of discharge (import) or gate-in (export) is day 0 and is not counted. Day 1 is the next calendar date.
+2. Calendar days, midnight to midnight. Any part of a day counts as a full day, and the day of gate-out or loading counts as used.
+3. `days used = end date - start date`. `chargeable days = max(0, days used - free days)`.
+4. At most one escalation tier: chargeable days 1..N use the base rate, later ones the escalated rate.
+
+A consequence of the calendar-day rule: a late-night start loses most of day 0. For example an
+export gated in on Monday at 23:50 and loaded on Thursday at 00:20 has used **3** days (Tuesday,
+Wednesday and Thursday) although only 2 days 30 minutes have passed, so with 3 free days it is
+exactly on its last free day and pays nothing. The rule looks only at calendar dates, so the time
+of day of the start (23:50 or 00:10) never changes the count; only the dates do.
+
+Worked example (sample policy: 20 ft import, 4 free days, 35/day, then 70/day after 5 chargeable
+days): discharged Mon 03-02 11:00, gated out Tue 03-17 16:00 = 15 days used, 11 chargeable =
+5 x 35 + 6 x 70 = **595.00**.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong
@@ -68,4 +103,10 @@ rules do not cover, is the real test.
 - **R7 form 2 can be fooled by partial confirmations.** A vessel counts as "confirmed" as soon as
   one container has a `loaded` / `not_loaded` event, so a confirmation sent in several parts could
   flag containers that are only in a later part. A confirmation with no container lines is invisible.
+- **An unknown container size class raises an error.** The size class (20 / 40) comes from the first
+  character of the ISO type code via `size_class_by_length_code` in the policy. If the code is
+  missing, invalid or not listed, `calc_charges` raises `ChargeError` and never guesses a price.
+  The agent must catch this and send the case to a human instead of quoting an amount.
+- **Day counting is a sample rule.** Real terminals differ (24-hour periods, weekends and holidays,
+  separate import / export clocks). Changing the rule means changing `days_used()` and the policy.
 - **Data is synthetic and the free-time rules are a SAMPLE POLICY** (see `data/policy.yaml`).
