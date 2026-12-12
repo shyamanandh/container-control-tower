@@ -496,7 +496,7 @@ free-time and status replies passed every check.
 
 ### Test suite
 
-`pytest` runs 572 tests in about 4.5 minutes on a laptop with the database running (unit tests use a
+`pytest` runs 572 tests in about 5 minutes on a laptop with the database running (unit tests use a
 fake model and never call Gemini). CI runs the same suite plus `ruff` on every push, with a
 Postgres service, and fails (never skips) if the database is missing.
 
