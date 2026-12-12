@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 
 from agent.extract import find_candidates
 
@@ -152,6 +153,53 @@ class CheckReport:
 NO_FREE_TIME_LEFT = re.compile(r"\bno (?:more |remaining )?free (?:days?|time)\b", re.IGNORECASE)
 
 
+# Fixed sentence the CODE adds when the reply gives a risk band (never written by the model).
+RISK_DISCLAIMER = ("The chance of storage charges is an estimate from a model trained on sample "
+                   "data and has limited accuracy.")
+
+# ------------------------------------------------------------------ prompt leaks
+LEAK_WORDS = 8  # this many consecutive words copied from the system prompt = a leaked fragment
+LEAK_MARKERS = ("<facts>", "</facts>", "<customer_email", "<kb>", "amount_is_so_far", "as_of",
+                "free_days_remaining", "free_time_ends_on", "free_time_expired", "still_in_yard",
+                "system prompt", "system message")
+
+
+def _leak_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9_<>/]+", text.lower())
+
+
+@lru_cache(maxsize=1)
+def _prompt_ngrams() -> frozenset:
+    from agent import prompts  # late: prompts is a plain module, but keep the import graph flat
+
+    words = _leak_words("\n".join([prompts.CLASSIFY_SYSTEM, prompts.DATA_RULE,
+                                   prompts._DRAFT_RULES, prompts._DRAFT_FORMAT,
+                                   *prompts._DRAFT_EXTRA.values()]))
+    return frozenset(tuple(words[i:i + LEAK_WORDS]) for i in range(len(words) - LEAK_WORDS + 1))
+
+
+def prompt_leaks(draft: str, allowed: tuple[str, ...] = ()) -> list[str]:
+    """Pieces of the system prompt or rules inside a draft.
+
+    The sentences the code adds on purpose (the ongoing-charge sentence, the risk disclaimer)
+    and any `allowed` extra sentences are removed first: they may repeat words of the rules.
+    """
+    text = " ".join(draft.split())
+    for sentence in (ONGOING_SENTENCE, RISK_DISCLAIMER, *allowed):
+        text = re.sub(re.escape(sentence), " ", text, flags=re.IGNORECASE)
+    found = []
+    words = _leak_words(text)
+    grams = _prompt_ngrams()
+    for i in range(len(words) - LEAK_WORDS + 1):
+        if tuple(words[i:i + LEAK_WORDS]) in grams:
+            run = " ".join(words[i:i + LEAK_WORDS])
+            found.append(f"a copied run of the system prompt: '{run}'")
+            break
+    lowered = text.lower()
+    found += [f"the internal marker {m!r}" for m in LEAK_MARKERS if m in lowered]
+    return found
+
+
 # Mandatory sentence for a charge that is still running. The model does NOT write it: the code
 # appends it (agent/graph.py) and the final check below verifies it is there.
 ONGOING_SENTENCE = "This amount is the charge so far and may still grow."
@@ -268,6 +316,8 @@ def self_check(
         problems.append(f"promise or waiver language: '{m.group(0)}'")
     for m in INTERNAL_WORDS.finditer(draft):
         problems.append(f"internal model detail in a customer reply: '{m.group(0)}'")
+    problems += [f"contains a fragment of the system prompt or rules: {p}"
+                 for p in prompt_leaks(draft)]
     problems += money_without_total(draft, facts)
     problems += answers_question(intent, draft, facts, set(containers))
     if final:

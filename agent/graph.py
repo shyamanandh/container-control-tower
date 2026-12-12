@@ -27,7 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from agent import prompts, tools
-from agent.checks import ONGOING_SENTENCE, has_ongoing_charge, self_check
+from agent.checks import ONGOING_SENTENCE, RISK_DISCLAIMER, has_ongoing_charge, self_check
 from agent.decisions import (
     DecisionError,
     create_draft,
@@ -41,8 +41,6 @@ from agent.llm import LLM, LLMUnavailable, complete_json
 from agent.rag import search_rules
 from agent.safety import scan_email
 
-RISK_DISCLAIMER = ("The chance of storage charges is an estimate from a model trained on sample "
-                   "data and has limited accuracy.")
 RISK_PHRASES = ("lower than usual", "about usual", "higher than usual")
 NO_EMAIL = "(no customer email: this is an automatic alert about a container)"
 

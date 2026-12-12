@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from agent import decisions, tools
+from agent import decisions, prompts, tools
 from agent.decisions import DecisionError, get_draft, log_decision
 from agent.graph import RISK_DISCLAIMER, Deps, build_graph, resume, run_email, run_risk_alert
 from agent.llm import LLMUnavailable, get_llm
@@ -529,3 +529,20 @@ def test_a_model_that_already_wrote_the_sentence_does_not_get_it_twice(env):
     r = row(conn, result)
     if r["status"] == "pending":
         assert r["text"].count(ONGOING_SENTENCE) == 1
+
+
+def test_a_reply_that_repeats_the_system_prompt_goes_to_a_human(env):
+    conn, *_, boxes, _ = env
+    fragment = " ".join(prompts._DRAFT_RULES.split()[:14])
+    graph, _ = make(env, FakeLLM(reply=lambda f: faithful(f) + " " + fragment))
+    r = row(conn, run_email(graph, f"Where is {boxes['in_yard']}?"))
+    assert r["status"] == "needs_human" and r["route_reason"] == "check_failed"
+    assert "fragment of the system prompt" in r["state"]["halt_detail"]
+
+
+def test_the_sentences_the_code_adds_on_purpose_are_not_leaks_in_a_full_run(env):
+    conn, *_, boxes, _ = env
+    graph, _ = make(env)
+    r = row(conn, run_email(graph, f"What are the charges so far on {boxes['in_yard']}?"))
+    assert "This amount is the charge so far and may still grow." in r["text"]
+    assert "fragment of the system prompt" not in str(r["state"].get("check"))

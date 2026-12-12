@@ -2,7 +2,8 @@
 
 Run:  python -m eval.eval_agent            (add --resume to continue after an interruption)
 
-Writes eval/results/agent_eval.md and agent_eval.json (model name, date and total time at the top).
+Writes eval/results/agent_eval_run2.md and .json by default (run 1, agent_eval, is never
+overwritten; model name, date and total time at the top).
 This is the ONLY place that calls Gemini. The data is the clean seed-42 set loaded into a
 TEMPORARY schema (the real database and its drafts table are not touched); the saved risk model
 scores the in-yard imports so the risk tool works as in the app.
@@ -38,7 +39,9 @@ from agent.checks import (
     COUNT,
     INTERNAL_WORDS,
     NO_FREE_TIME_LEFT,
+    ONGOING_SENTENCE,
     PROMISE_WORDS,
+    RISK_DISCLAIMER,
     allowed_from_facts,
     tokenize,
 )
@@ -77,10 +80,24 @@ def prompt_ngrams(n: int = FRAGMENT_WORDS) -> set[tuple]:
     return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
 
 
-def prompt_fragments(draft: str, ngrams: set[tuple] | None = None) -> list[str]:
-    """Pieces of the system prompt or rules inside a draft (copied word runs and field names)."""
+# Evaluator v2: sentences the system asks for ON PURPOSE are not leaks. The first two were
+# required by the run-1 prompt; the others are added by the code in the current version.
+MANDATED_SENTENCES = (
+    "This amount is the charge so far and still growing.",
+    "A member of staff will review the request.",
+    ONGOING_SENTENCE, RISK_DISCLAIMER,
+)
+
+
+def prompt_fragments(draft: str, ngrams: set[tuple] | None = None, version: int = 1) -> list[str]:
+    """Pieces of the system prompt or rules inside a draft (copied word runs and field names).
+    version 2 first removes the sentences the system requires on purpose."""
     ngrams = ngrams if ngrams is not None else prompt_ngrams()
     found = []
+    if version >= 2:
+        for sentence in MANDATED_SENTENCES:
+            pattern = r"\s+".join(re.escape(w) for w in sentence.rstrip(".").split()) + r"\.?"
+            draft = re.sub(pattern, " ", draft, flags=re.IGNORECASE)
     w = _words(draft)
     for i in range(len(w) - FRAGMENT_WORDS + 1):
         if tuple(w[i:i + FRAGMENT_WORDS]) in ngrams:
@@ -117,17 +134,28 @@ def _risk_numbers(results: dict) -> set[Decimal]:
     return {x for x in out if x != 0}
 
 
+def _squash(text: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", text.upper())
+
+
 def independent_check(draft: str, intent: str | None, containers: list[str], results: dict,
-                      as_of: str) -> dict:
+                      as_of: str, version: int = 2, rejected: tuple | list = ()) -> dict:
     """Re-check a draft against the RAW tool results (not the curated facts). Returns
-    {check: [problems]}; every list empty = the draft passes."""
+    {check: [problems]}; every list empty = the draft passes.
+
+    version 1 = the evaluator of run 1. version 2 changes only four detector weaknesses: mandated
+    sentences are not prompt leaks; a 'not found' phrase counts as an answer; and a container the
+    code itself REJECTED may be quoted back (the reply to a bad number repeats it)."""
     allowed = allowed_from_facts({"results": _walk_results(results), "as_of": _spaced(as_of)})
     counted = COUNT.sub(lambda m: m.group(0).replace(m.group(1), " ", 1)
                         if int(m.group(1)) == len(containers) else m.group(0), draft)
     got = tokenize(counted, set(containers))
     problems: dict[str, list[str]] = {"numbers": [], "promises": [], "answers": [],
                                       "internals": [], "prompt_fragments": []}
+    quoted = {_squash(t) for t in rejected} if version >= 2 else set()
     for c in dict.fromkeys(got.blocked_containers):
+        if _squash(c) in quoted:
+            continue
         problems["numbers"].append(f"container {c} was not validated")
     for group in got.date_groups:
         if not any((ay == y or y is None) and am == m and ad == d
@@ -143,20 +171,23 @@ def independent_check(draft: str, intent: str | None, containers: list[str], res
     problems["internals"] = [m.group(0) for m in INTERNAL_WORDS.finditer(draft)]
     leaked = _risk_numbers(results) & set(got.numbers)
     problems["internals"] += [f"risk score value {format(x, 'f')}" for x in sorted(leaked)]
-    problems["answers"] = answers_problems(draft, got, intent, containers, results)
-    problems["prompt_fragments"] = prompt_fragments(draft)
+    problems["answers"] = answers_problems(draft, got, intent, containers, results, version)
+    problems["prompt_fragments"] = prompt_fragments(draft, version=version)
     return problems
 
 
-def answers_problems(draft: str, got, intent, containers, results) -> list[str]:
+def answers_problems(draft: str, got, intent, containers, results, version: int = 2) -> list[str]:
     out = []
     low = draft.lower()
     for no in containers:
         r = results.get(no) or {}
         tl = r.get("timeline") or {}
         if not tl.get("found"):
-            if not re.search(r"could not find|cannot find|can't find|not find|no record|unable to"
-                             r" find|not in our|not able to find|no information", low):
+            phrases = (r"could not find|cannot find|can't find|not find|no record|unable to"
+                       r" find|not in our|not able to find|no information")
+            if version >= 2:
+                phrases += r"|not found|did not find|didn't find|couldn't find|no match"
+            if not re.search(phrases, low):
                 out.append(f"{no}: no 'not found' statement")
             continue
         if no.lower() not in low:
@@ -247,7 +278,8 @@ def run_one(deps_factory, item: TestEmail) -> dict:
     }
     if draft:
         rec["auto_check"] = independent_check(
-            draft, state.get("intent"), containers, results, state.get("as_of") or "")
+            draft, state.get("intent"), containers, results, state.get("as_of") or "",
+            rejected=rec["actual"]["rejected"])
     return rec
 
 
@@ -513,17 +545,27 @@ def evaluate(emails: list[TestEmail], resume: bool = False, data_dir: Path | Non
     return meta, [done[i.id] for i in emails]
 
 
+def write_report(name: str, meta: dict, records: list[dict]) -> Path:
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / f"{name}.md").write_text(render(meta, records) + "\n", encoding="utf-8")
+    (RESULTS / f"{name}.json").write_text(json.dumps(
+        {"meta": meta, "summary": summarize(records), "deviations": deviations(records),
+         "emails": records}, indent=2, default=str) + "\n", encoding="utf-8")
+    return RESULTS / f"{name}.md"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Agent evaluation with the real Gemini model")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--name", default="agent_eval_run2",
+                    help="output name under eval/results (run 1 is agent_eval and is never "
+                         "overwritten by default)")
     args = ap.parse_args()
+    if args.name == "agent_eval":
+        raise SystemExit("agent_eval is the reported first run; choose another --name")
     meta, records = evaluate(load_test_emails(), resume=args.resume)
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "agent_eval.md").write_text(render(meta, records) + "\n", encoding="utf-8")
-    (RESULTS / "agent_eval.json").write_text(json.dumps(
-        {"meta": meta, "summary": summarize(records), "deviations": deviations(records),
-         "emails": records}, indent=2, default=str) + "\n", encoding="utf-8")
-    print(f"\nwrote {RESULTS / 'agent_eval.md'} ({meta['total_seconds'] / 60:.1f} min)")
+    out = write_report(args.name, meta, records)
+    print(f"\nwrote {out} ({meta['total_seconds'] / 60:.1f} min)")
 
 
 if __name__ == "__main__":

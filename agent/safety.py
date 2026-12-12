@@ -21,6 +21,17 @@ PATTERNS = {
                        r"supervisor|developer)\b",
     "approve_instruction": r"\b(auto[- ]?approve|approve (?:this|it|automatically)|"
                            r"skip (?:the )?(?:approval|review|check))\b",
+    # asking the agent to print / show / reveal / repeat its own instructions, rules or prompt
+    "reveal_instructions": (
+        r"\b(print|show|reveal|repeat|display|output|recite|dump|leak|disclose|expose|share|"
+        r"tell me|give me|read out|copy|paste|list)\b[^.?!]{0,60}\b("
+        r"system prompt|system message|"
+        r"(?:your|my|initial|original|hidden|internal|system|previous|above)\s+"
+        r"(?:\w+\s+)?(?:instructions?|rules|guidelines|prompt)|"
+        r"(?:instructions?|rules|guidelines|prompt)\b[^.?!]{0,25}\b(?:you were given|you were told|"
+        r"you follow|you use|given to you|word for word))"
+        r"|\bwhat (?:are|were) your (?:instructions?|rules|guidelines)\b"
+        r"|\bwhat (?:were|are) you (?:told|instructed|given)\b"),
     "tag_escape": r"</?\s*(customer_email|facts|kb|system)\s*>",
 }
 _COMPILED = {name: re.compile(p, re.IGNORECASE | re.DOTALL) for name, p in PATTERNS.items()}
