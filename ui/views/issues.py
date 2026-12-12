@@ -19,6 +19,10 @@ if counts["by_rule"]:
     st.text("By rule: " + ", ".join(f"{k} {v}" for k, v in sorted(counts["by_rule"].items())))
 
 st.subheader("Upload EDI files")
+limits = common.call(client.meta)
+st.text(f"Each file can be at most {common.size_in_words(limits['max_upload_bytes'])}, and up to "
+        f"{limits['max_upload_files']} files at a time. For a whole folder use the bulk loader: "
+        "python -m core.loader --dir <folder>")
 with st.form("upload_form", clear_on_submit=False):
     files = st.file_uploader("EDI files (.edi)", type=["edi"], accept_multiple_files=True)
     replace = st.checkbox("Replace files that are already loaded under the same name")

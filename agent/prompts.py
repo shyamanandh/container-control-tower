@@ -52,7 +52,7 @@ _DRAFT_EXTRA = {
   the last free day; "free_time_expired" is true once charges have started; "free_days" is the
   total free days allowed and "days_used" the days already used.""",
 }
-_DRAFT_EXTRA["risk_alert"] = _DRAFT_EXTRA["charges"]
+_DRAFT_EXTRA["risk_alert"] = _DRAFT_EXTRA["free_time"]
 
 
 def draft_system(intent: str | None) -> str:

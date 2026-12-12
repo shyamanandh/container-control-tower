@@ -462,3 +462,48 @@ def test_the_risk_page_hides_the_band_once_free_time_has_ended(agent_api):
         assert item["band"] is None and "already past free time" in item["note"]
     else:
         assert item["band"]
+
+
+# ----------------------------------------------------------------------- Phase 8b fixes
+def test_meta_reports_the_real_upload_limit(api):
+    client, _ = api
+    body = client.get("/meta").json()
+    assert body["max_upload_bytes"] == load_policy()["api"]["max_upload_bytes"]
+    assert body["max_upload_files"] == load_policy()["api"]["max_upload_files"]
+
+
+def test_a_risk_alert_for_a_container_past_free_time_is_refused_not_drafted(agent_api):
+    client, conn, no, snapshot = agent_api
+    from agent.tools import free_time_tool
+
+    expired = within = None
+    for (c,) in conn.execute("SELECT container_no FROM containers WHERE direction='import'"
+                             ).fetchall():
+        ft = free_time_tool(conn, c, snapshot, load_policy())
+        if ft.get("ok") and ft["ongoing"]:
+            if ft["free_time_expired"] and expired is None:
+                expired = c
+            if not ft["free_time_expired"] and within is None:
+                within = c
+        if expired and within:
+            break
+    assert expired, "the small dataset has no import past free time"
+    for c in (expired, within):
+        if c:
+            conn.execute("INSERT INTO risk_scores VALUES (%s, 0.5, '[]', 'risk_v1') "
+                         "ON CONFLICT DO NOTHING", (c,))
+    before = conn.execute("SELECT count(*) FROM drafts").fetchone()[0]
+    r = client.post("/agent/risk-alert", json={"container_no": expired})
+    assert r.status_code == 409 and "already ended on" in r.json()["detail"]
+    assert conn.execute("SELECT count(*) FROM drafts").fetchone()[0] == before  # no draft at all
+    if within:
+        assert client.post("/agent/risk-alert", json={"container_no": within}).status_code == 202
+
+
+def test_the_path_marks_steps_that_did_nothing_as_skipped(agent_api):
+    client, *_ = agent_api
+    did = client.post("/agent/email", json={"email": "hello, nothing to see"}).json()["id"]
+    steps = client.get(f"/approvals/{did}").json()["review"]["path_steps"]
+    by = {s["node"]: s["skipped"] for s in steps}
+    assert by["extract"] is False
+    assert by["draft"] is True  # no container: no draft was written

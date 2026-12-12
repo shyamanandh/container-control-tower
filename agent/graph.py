@@ -160,8 +160,8 @@ def make_nodes(deps: Deps) -> dict:
         results: dict = {}
         # Tools per question: where_is = timeline; free_time = + free time; charges = + charges.
         # With no usable intent (a human is needed anyway) run everything for the reviewer.
-        want_charges = intent in (None, "other", "charges", "risk_alert")
-        want_free = intent in (None, "other", "free_time")
+        want_charges = intent in (None, "other", "charges")
+        want_free = intent in (None, "other", "free_time", "risk_alert")
         want_risk = intent != "where_is"
         for no in state["containers"]:
             r = {"timeline": tools.get_timeline_tool(deps.conn, no, as_of)}

@@ -134,7 +134,10 @@ def create_app(
     # ---------------------------------------------------------------- meta
     @app.get("/meta", response_model=Meta)
     def get_meta(conn: Conn):
-        return repo.meta(conn, model_dir, not isinstance(llm, UnavailableLLM))
+        out = repo.meta(conn, model_dir, not isinstance(llm, UnavailableLLM))
+        out.update(max_upload_bytes=int(cfg["max_upload_bytes"]),
+                   max_upload_files=int(cfg["max_upload_files"]))
+        return out
 
     # ---------------------------------------------------------------- issues
     @app.get("/issues", response_model=IssuesResponse)
@@ -187,6 +190,11 @@ def create_app(
                         (body.container_no,)).fetchone() is None:
             raise HTTPException(404, "no risk score for this container (only imports still in "
                                      "the yard, past their prediction moment, are scored)")
+        ended = repo.free_time_ended(conn, policy, body.container_no)
+        if ended is not None:
+            raise HTTPException(409, f"free time for {body.container_no} already ended on "
+                                     f"{ended}, so no risk alert is drafted (an alert is only for "
+                                     "containers still within free time)")
         capacity_check(conn)
         draft_id = create_processing(conn, trigger="risk_alert", email_text=None,
                                      containers=[body.container_no])

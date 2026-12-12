@@ -54,6 +54,10 @@ def nice_time(value) -> str:
         return str(value)
 
 
+def size_in_words(n_bytes: int) -> str:
+    return f"{n_bytes / 1_048_576:g} MB" if n_bytes >= 1_048_576 else f"{n_bytes // 1024} KB"
+
+
 def as_of_banner(data_as_of) -> None:
     if data_as_of:
         st.caption(f"Data as of {nice_time(data_as_of)}, demo snapshot")
@@ -86,8 +90,12 @@ def show_upload_report(report: dict) -> None:
     """Show what the upload did, file by file. Refusals are red, with the API's reason."""
     for r in report["results"]:
         name, status, reason = r["filename"], r["status"], r.get("reason")
-        if status in ("rejected", "conflict"):
-            st.error(f"{name}: {status}. {reason or ''}")
+        if status == "conflict":
+            st.error(f"{name}: a file with this name is already loaded, with different content. "
+                     'To replace it, tick "Replace files that are already loaded under the same '
+                     'name" and upload it again.')
+        elif status == "rejected":
+            st.error(f"{name}: rejected. {reason or ''}")
         elif status == "unchanged":
             st.info(f"{name}: unchanged (the same file is already loaded).")
         else:

@@ -80,6 +80,18 @@ def clean_reasons(reasons) -> list[dict]:
     return out
 
 
+def free_time_ended(conn, policy, container_no: str):
+    """The date free time ended if the container is already past it, else None."""
+    as_of = data_as_of(conn)
+    if as_of is None:
+        return None
+    try:
+        ft = free_time_status(get_timeline(container_no, as_of, conn), policy)
+    except (ChargeError, AttributeError):
+        return None
+    return ft.free_time_ends_on if ft is not None and ft.free_time_expired else None
+
+
 def list_risk(conn, policy, model_dir: Path, band, customer, container, min_score,
               limit, offset) -> tuple[list, int]:
     as_of = data_as_of(conn)
@@ -144,6 +156,19 @@ def list_approvals(conn, status, limit, offset) -> tuple[list, int]:
     return [_item(dict(zip(names, r, strict=True))) for r in cur.fetchall()], total
 
 
+def path_steps(row: dict, state: dict, results: dict) -> list[dict]:
+    """Each agent step that ran, marked `skipped` if it did nothing (so a history that stops at
+    'draft' never suggests a draft was written when it was not)."""
+    did = {
+        "scan": row["trigger"] == "email",
+        "classify": state.get("intent_confidence") is not None,
+        "gather": bool(results),
+        "draft": bool(row.get("text")),
+        "self_check": state.get("check") is not None,
+    }
+    return [{"node": n, "skipped": did.get(n, True) is False} for n in state.get("path") or []]
+
+
 def approval_detail(conn, draft_id: int) -> dict | None:
     row = get_draft(conn, draft_id)
     if row is None:
@@ -161,6 +186,7 @@ def approval_detail(conn, draft_id: int) -> dict | None:
                         "top_reasons": clean_reasons(info.get("top_reasons")),
                         "model_version": info.get("model_version")}
     detail = _item(row)
+    review_steps = path_steps(row, state, results)
     detail.update({
         "email_text": row.get("email_text"), "draft_text": row.get("text") or "",
         "final_text": row.get("final_text"), "reviewer_note": row.get("reviewer_note"),
@@ -176,6 +202,7 @@ def approval_detail(conn, draft_id: int) -> dict | None:
             "kb_sources": sorted({c.get("source") for c in (state.get("kb_chunks") or [])
                                   if c.get("cited")}),
             "kb_error": state.get("kb_error"), "path": state.get("path"),
+            "path_steps": review_steps,
         },
     })
     return detail

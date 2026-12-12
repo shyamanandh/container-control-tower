@@ -490,5 +490,52 @@ def test_the_free_time_prompt_has_no_amount_rule_but_charges_does():
     assert "amount_is_so_far" not in prompts.draft_system("free_time")
     assert "amount_is_so_far" not in prompts.draft_system("where_is")
     assert "amount_is_so_far" in prompts.draft_system("charges")
-    assert "amount_is_so_far" in prompts.draft_system("risk_alert")
+    assert "amount_is_so_far" not in prompts.draft_system("risk_alert")  # an alert has no total
     assert "free_days_remaining" in prompts.draft_system("free_time")
+    assert "free_days_remaining" in prompts.draft_system("risk_alert")
+
+
+# ------------------------------------------------------------------ risk alerts (Phase 8b fixes)
+# The exact text of draft #12: a risk alert that never says when free time ends.
+DRAFT_12 = (
+    "Dear Customer, As of 2026-03-26 17:29, container HJWU1666458 has been discharged from the "
+    "vessel and is in the yard. The chance of storage charges is higher than usual.\n\nThe "
+    "chance of storage charges is an estimate from a model trained on sample data and has "
+    "limited accuracy.")
+
+
+def alert_facts(remaining=2, ends="2026-03-28"):
+    from agent.facts import build_facts
+
+    results = {"HJWU1666458": {
+        "timeline": {"found": True, "direction": "import", "state": "discharged",
+                     "events": [{"event_type": "discharged", "timestamp": "2026-03-24T09:00:00"}]},
+        "free_time": {"ok": True, "free_days": 4, "days_used": 2, "free_days_remaining": remaining,
+                      "free_time_ends_on": ends, "free_time_expired": False, "ongoing": True},
+        "charges": {"ok": True, "total": "0.00", "chargeable_days": 0, "ongoing": True},
+        "risk": {"available": True, "band": "higher than usual"}}}
+    return build_facts("risk_alert", ["HJWU1666458"], results, datetime(2026, 3, 26, 17, 29))
+
+
+def test_an_alert_is_given_the_timeline_free_time_and_band_but_no_charges():
+    item = alert_facts()["containers"][0]
+    assert item["free_time"]["free_days_remaining"] == 2
+    assert item["free_time"]["free_time_ends_on"] == "2026-03-28"
+    assert item["risk"] == "higher than usual" and item["events"]
+    assert "charges" not in item and "amount_is_so_far" not in item
+
+
+def test_draft_12_is_blocked_because_it_never_says_when_free_time_ends():
+    report = self_check(DRAFT_12, alert_facts(), ["HJWU1666458"], "risk_alert")
+    assert not report.ok
+    assert any("does not answer the question" in p for p in report.problems)
+
+
+@pytest.mark.parametrize("text", [
+    "Container HJWU1666458 is in the yard as of 2026-03-26 17:29. Free time ends on 2026-03-28. "
+    "The chance of storage charges is higher than usual.",
+    "Container HJWU1666458 is in the yard as of 2026-03-26 17:29, with 2 free days remaining. "
+    "The chance of storage charges is higher than usual.",
+])
+def test_an_alert_that_states_the_end_date_or_days_remaining_is_allowed(text):
+    assert self_check(text, alert_facts(), ["HJWU1666458"], "risk_alert").ok

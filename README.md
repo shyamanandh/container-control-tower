@@ -37,6 +37,14 @@ docker compose up -d db
 .venv\Scripts\python -m streamlit run ui/app.py
 ```
 
+Loading data:
+
+- **Upload box (Issues page):** each file can be at most **1 MB** (`api.max_upload_bytes` in
+  `data/policy.yaml`; `maxUploadSize` in `.streamlit/config.toml` must stay equal, a test checks it)
+  and up to 20 files at a time.
+- **Bulk loading a whole folder:** `.venv\Scripts\python -m core.loader --dir <folder>`
+  (for example `--dir data/generated/clean`), then restart nothing: the API reads the database.
+
 The agent needs `GEMINI_API_KEY` in `.env` (see Setup). The UI only talks to the API over HTTP;
 if the API is not running, every page says "API not reachable". Both servers listen on this
 machine only (127.0.0.1) and there is no login.

@@ -19,7 +19,7 @@ if "flash" in st.session_state:
 # ----------------------------------------------------------------------------- test email box
 st.subheader("Try a customer email")
 st.text("The agent reads it, looks up the facts and writes a draft for a person to review. "
-        "Nothing is sent. A run takes 15 to 80 seconds.")
+        "Nothing is sent. A run usually takes under a minute.")
 with st.form("email_form"):
     email = st.text_area("Customer email (plain text)", height=140, max_chars=5000)
     run = st.form_submit_button("Run agent")
@@ -62,6 +62,10 @@ def label(item) -> str:
     return f"#{item['id']} | {item['trigger']} | {boxes} | {item['status']}"
 
 
+def num2(value) -> str:
+    return f"{float(value):.2f}" if value is not None else "n/a"
+
+
 def show_reviewer_only(detail) -> None:
     risk = detail["review"].get("risk") or {}
     with st.expander("Reviewer only: risk score and reasons"):
@@ -69,7 +73,7 @@ def show_reviewer_only(detail) -> None:
         if not risk:
             st.text("No risk score for the containers in this item.")
         for no, info in risk.items():
-            st.text(f"{no}: score {info['score']} (usual rate {info['base_rate']}), "
+            st.text(f"{no}: score {num2(info['score'])} (usual rate {num2(info['base_rate'])}), "
                     f"band: {info['band'] or 'none'}")
             if info["top_reasons"]:
                 reasons = pd.DataFrame(info["top_reasons"])
@@ -77,18 +81,51 @@ def show_reviewer_only(detail) -> None:
                 st.dataframe(reasons, hide_index=True)
 
 
+def conf_text(detail) -> str:
+    """The draft's confidence, else the stored intent confidence, else 'not set'."""
+    if detail["confidence"] is not None:
+        return f"{detail['confidence']}"
+    stored = (detail.get("review") or {}).get("intent_confidence")
+    return f"{stored} (intent)" if stored is not None else "not set"
+
+
+def show_timeline(no: str, tl) -> None:
+    st.text(f"{no}")
+    if not tl or not tl.get("found"):
+        st.text("Container not found in the loaded data.")
+        return
+    st.table(pd.DataFrame([{
+        "State": tl["state"], "Direction": tl["direction"],
+        "Start": common.nice_time(tl.get("dwell_start")),
+        "End": common.nice_time(tl.get("dwell_end")),
+        "Ongoing": "yes" if tl.get("ongoing") else "no"}]).set_index("State"))
+    if tl.get("events"):
+        st.table(pd.DataFrame([{"Time": common.nice_time(e["timestamp"]),
+                                "Event": e["event_type"]} for e in tl["events"]]
+                              ).set_index("Time"))
+
+
 def show_evidence(detail) -> None:
     review = detail["review"]
-    with st.expander("Timeline and tool results",
-                     expanded=detail["status"] == "needs_human"):
-        if review.get("tool_results"):
-            st.json(review["tool_results"], expanded=False)
-        else:
-            st.text("No tool results were stored for this item.")
+    with st.expander("Timeline", expanded=detail["status"] == "needs_human"):
+        timelines = {no: r.get("timeline") for no, r in (review.get("tool_results") or {}).items()}
+        if not any(timelines.values()):
+            st.text("No timeline was stored for this item.")
+        for no, tl in timelines.items():
+            show_timeline(no, tl)
     with st.expander("Checks and agent notes"):
-        st.json({k: review.get(k) for k in (
-            "intent_confidence", "halt_detail", "check", "flags", "rejected_candidates",
-            "kb_sources", "kb_error", "path")}, expanded=False)
+        steps = review.get("path_steps") or []
+        if steps:
+            st.text("Steps: " + " > ".join(
+                f"{s['node']} (skipped)" if s["skipped"] else s["node"] for s in steps))
+        st.text(f"Intent confidence: {conf_text(detail)}")
+        for key in ("halt_detail", "check", "flags", "rejected_candidates", "kb_sources",
+                    "kb_error"):
+            if review.get(key):
+                st.text(f"{key}: {review[key]}")
+    with st.expander("Technical details"):
+        st.json({"tool_results": review.get("tool_results"), "facts": review.get("facts"),
+                 "path": review.get("path")}, expanded=False)
     show_reviewer_only(detail)
 
 
@@ -113,11 +150,16 @@ def show_detail(item_id: int) -> None:
     st.divider()
     st.subheader(f"Draft #{detail['id']}: {detail['status']}")
     if detail["route_reason_text"] and detail["status"] in ("needs_human", "pending"):
-        st.error(f"Why it needs a person: {detail['route_reason_text']}")
+        why = detail["route_reason_text"]
+        extra = (detail.get("review") or {}).get("halt_detail")
+        if extra:
+            why += f" Details: {extra[0].upper() + extra[1:]}."
+        st.error(f"Why it needs a person: {why}"
+                 + (" A person must answer this one." if detail["status"] == "needs_human" else ""))
     elif detail["route_reason_text"]:
         st.text(f"Reason: {detail['route_reason_text']}")
     st.text(f"Created {common.nice_time(detail['created_at'])} | trigger: {detail['trigger']} | "
-            f"intent: {detail['intent'] or '-'} | confidence: {detail['confidence']} | "
+            f"intent: {detail['intent'] or '-'} | confidence: {conf_text(detail)} | "
             f"containers: {', '.join(detail['container_nos']) or '-'}")
     if detail["email_text"]:
         st.text("Customer email (plain text):")

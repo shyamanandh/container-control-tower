@@ -126,6 +126,8 @@ class Meta(BaseModel):
     risk_scores: int
     drafts_by_status: dict[str, int]
     model_version: str | None
+    max_upload_bytes: int
+    max_upload_files: int
     llm_configured: bool  # True/False only; the key itself is never exposed
 
 

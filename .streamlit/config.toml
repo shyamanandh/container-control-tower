@@ -2,6 +2,11 @@
 address = "127.0.0.1"
 port = 8501
 headless = true
+# Same as max_upload_bytes in data/policy.yaml (1 MB). A test keeps the two in step.
+maxUploadSize = 1
+
+[client]
+toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false

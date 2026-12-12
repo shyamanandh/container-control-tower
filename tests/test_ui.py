@@ -24,7 +24,13 @@ def detail(id=1, status="pending", **kw):
         "email_text": EMAIL, "draft_text": "Dear customer, your container is in the yard.",
         "final_text": None, "reviewer_note": None, "as_of": ASOF, "decided_at": None,
         "blocked_draft": False, "history": [],
-        "review": {"tool_results": {"MSKU0000011": {"timeline": {"state": "discharged"}}},
+        "review": {"tool_results": {"MSKU0000011": {"timeline": {
+            "found": True, "state": "discharged", "direction": "import", "ongoing": True,
+            "dwell_start": "2026-03-20T08:00:00", "dwell_end": None,
+            "events": [{"event_type": "discharged", "timestamp": "2026-03-20T08:00:00"}]}}},
+                   "intent_confidence": 0.98, "halt_detail": None,
+                   "path_steps": [{"node": "extract", "skipped": False},
+                                  {"node": "draft", "skipped": False}],
                    "risk": {"MSKU0000011": {"score": 0.61, "band": "higher than usual",
                                             "base_rate": 0.38, "model_version": "risk_v1",
                                             "top_reasons": [{"feature": "customer", "value": "X",
@@ -49,6 +55,10 @@ class FakeClient:
             err, self.next_error = self.next_error, None
             raise err
 
+    def meta(self):
+        self._check("meta")
+        return {"max_upload_bytes": 1048576, "max_upload_files": 20}
+
     def issues(self, **p):
         self._check("issues", p)
         items = [{"id": 1, "rule_id": "R3", "severity": "error", "container_no": "MSKU0000011",
@@ -65,9 +75,15 @@ class FakeClient:
                 "model_version": "risk_v1",
                 "top_reasons": [{"feature": f"f{i}", "value": i, "effect": 0.1,
                                  "direction": "raises risk"} for i in range(5)]}
-        done = dict(item, container_no="MSKU0000022", band=None,
+        lower = dict(item, container_no="MSKU0000033", band="lower than usual", score=0.9,
+                     customer="Lumen Electronics")
+        done = dict(item, container_no="MSKU0000022", band=None, score=0.99,
+                    free_time_expired=True, free_time_ended_on="2026-03-20",
                     note="already past free time (it ended on 2026-03-20)")
-        return {"data_as_of": ASOF, "items": [item, done], "matching": 2, "limit": 200,
+        items = [done, lower, item]  # deliberately not in display order
+        if p.get("band"):
+            items = [i for i in items if i["band"] == p["band"]]
+        return {"data_as_of": ASOF, "items": items, "matching": len(items), "limit": 200,
                 "offset": 0}
 
     def approvals(self, **p):
@@ -202,44 +218,97 @@ def test_upload_report_marks_refusals_red_with_the_api_reason():
 
     at = AppTest.from_function(page).run()
     assert len(at.success) == 1 and len(at.info) == 1
-    assert at.error[0].value == "b.edi: conflict. different content"
+    assert at.error[0].value.startswith("b.edi: a file with this name is already loaded")
+    assert 'tick "Replace files that are already loaded under the same name"' in at.error[0].value
+    assert "replace=true" not in at.error[0].value
 
 
 # ------------------------------------------------------------------ risk page
-def test_risk_page_shows_band_top_three_reasons_and_hides_a_band_past_free_time():
+def risk_frame(at):
+    return at.table[0].value
+
+
+def test_risk_page_has_no_score_column_no_min_score_and_no_none_or_note():
     at = run("risk.py", FakeClient())
     assert not at.exception
-    frame = at.dataframe[0].value
-    first, second = frame.iloc[0], frame.iloc[1]
-    assert first["Band"] == "higher than usual"
-    assert first["Top reasons"].count(";") == 2  # three reasons, not five
-    assert second["Band"] == "(none)" and "already past free time" in second["Note"]
+    frame = risk_frame(at).reset_index()
+    assert list(frame.columns) == ["Container", "Customer", "Vessel", "Type", "Band",
+                                   "Top reasons"]
+    assert not at.number_input  # the Minimum score filter is gone
+    assert [s.label for s in at.selectbox][0] == "Band"
+    assert "(none)" not in str(frame.values)
+
+
+def test_by_default_only_containers_within_free_time_highest_band_first():
+    at = run("risk.py", FakeClient())
+    frame = risk_frame(at).reset_index()
+    assert list(frame["Container"]) == ["MSKU0000011", "MSKU0000033"]  # higher, then lower
+    assert "1 container(s)" not in all_text(at)
+    assert "1 already past free time are hidden" in all_text(at)
+
+
+def test_the_tick_box_adds_containers_past_free_time_with_their_date():
+    at = run("risk.py", FakeClient())
+    at.checkbox[0].check().run()
+    frame = risk_frame(at).reset_index()
+    assert list(frame["Container"])[-1] == "MSKU0000022"
+    assert frame["Band"].iloc[-1] == "already past free time since 2026-03-20"
+
+
+def test_reasons_are_short_complete_and_limited_to_three():
+    at = run("risk.py", FakeClient())
+    cell = risk_frame(at).reset_index()["Top reasons"].iloc[0]
+    assert cell == "f0: 0, f1: 1, f2: 2"  # three reasons, whole, no cut-off marks
+    assert "..." not in cell
+
+
+def test_risk_filters_by_band_only_and_the_snapshot_is_shown():
+    client = FakeClient()
+    at = run("risk.py", client)
+    at.selectbox[0].select("lower than usual").run()
+    assert [c for c in client.calls if c[0] == "risk"][-1][1]["band"] == "lower than usual"
+    assert "min_score" not in [c for c in client.calls if c[0] == "risk"][-1][1]
     assert "Data as of 2026-03-26 17:29, demo snapshot" in all_text(at)
 
 
-def test_draft_alert_button_polls_like_an_email():
+def test_the_alert_dropdown_lists_only_containers_that_still_have_a_band():
+    at = run("risk.py", FakeClient())
+    at.checkbox[0].check().run()  # even with past-free-time rows shown in the table
+    options = at.selectbox(key="alert_container").options
+    assert "MSKU0000022" not in options and "MSKU0000011" in options
+
+
+def test_draft_alert_result_appears_directly_under_the_button():
     client = FakeClient()
     at = run("risk.py", client)
     at.button[0].click().run()
     names = [c[0] for c in client.calls]
     assert "submit_risk_alert" in names and "approval" in names
     assert any("Draft #8 is ready" in s.value for s in at.success)
+    kinds = [type(e).__name__ for e in at.main]  # the result follows the button in page order
+    assert kinds.index("Success") > kinds.index("Button")
 
 
 def test_draft_alert_shows_the_api_message_when_refused():
     client = FakeClient()
     at = run("risk.py", client)
-    client.next_error = ApiError(404, "no risk score for this container")
+    client.next_error = ApiError(409, "free time for MSKU0000011 already ended")
     at.button[0].click().run()
-    assert any("no risk score" in e.value for e in at.error)
+    assert any("already ended" in e.value for e in at.error)
 
 
 # ------------------------------------------------------------------ approvals page
 def queue():
     return FakeClient([
         detail(1, "needs_human", draft_text="", has_draft=False,
-               route_reason="no_container_found",
-               route_reason_text="No container number was found in the email."),
+               confidence=None, route_reason="free_time_needs_human",
+               route_reason_text="Free time could not be determined, so no answer is given.",
+               review={**detail()["review"], "halt_detail": "free time cannot be determined: "
+                       "export reported not loaded; storage treatment depends on carrier terms",
+                       "path_steps": [{"node": "extract", "skipped": False},
+                                      {"node": "classify", "skipped": False},
+                                      {"node": "draft", "skipped": True},
+                                      {"node": "self_check", "skipped": True}]}),
         detail(2, "pending"),
         detail(3, "processing", draft_text="", has_draft=False),
         detail(4, "approved", final_text="Dear customer.", decided_at="2026-03-27T09:00:00"),
@@ -257,13 +326,70 @@ def test_approvals_has_the_four_tabs_with_counts():
 def test_needs_human_item_shows_reason_email_and_evidence_without_a_draft():
     at = run("approvals.py", queue())
     text = all_text(at)
-    assert "Why it needs a person: No container number was found in the email." in text
+    assert "Free time could not be determined, so no answer is given." in text
+    assert "reported not loaded; storage treatment depends on carrier terms" in text
+    assert "A person must answer this one." in text
     assert "No draft was written" in text
     assert EMAIL in [t.value for t in at.text]  # exact, as plain text
-    assert any(e.label == "Timeline and tool results" and e.proto.expanded
-               for e in at.expander)
+    assert any(e.label == "Timeline" and e.proto.expanded for e in at.expander)
     assert any("Reviewer only" in e.label for e in at.expander)
-    assert len(at.json) >= 1
+    assert any(e.label == "Technical details" for e in at.expander)
+
+
+def test_the_timeline_is_a_small_table_and_an_events_table():
+    at = run("approvals.py", queue())
+    tables = [t.value for t in at.tabs[0].table]
+    assert list(tables[0].reset_index().columns) == [
+        "State", "Direction", "Start", "End", "Ongoing"]
+    assert tables[0].reset_index().iloc[0].tolist() == [
+        "discharged", "import", "2026-03-20 08:00", "-", "yes"]
+    assert list(tables[1].reset_index().columns) == ["Time", "Event"]
+
+
+def test_confidence_falls_back_to_the_stored_intent_confidence_then_not_set():
+    at = run("approvals.py", queue())
+    needs = [t.value for t in at.tabs[0].text]
+    assert any("confidence: 0.98 (intent)" in t for t in needs)
+    assert "Intent confidence: 0.98 (intent)" in needs
+    blank = detail(1, "needs_human", confidence=None)
+    blank["review"]["intent_confidence"] = None
+    at = run("approvals.py", FakeClient([blank]))
+    assert any("confidence: not set" in t.value for t in at.tabs[0].text)
+
+
+def test_steps_that_did_nothing_are_labelled_skipped():
+    at = run("approvals.py", queue())
+    line = next(t.value for t in at.tabs[0].text if t.value.startswith("Steps:"))
+    assert line == "Steps: extract > classify > draft (skipped) > self_check (skipped)"
+
+
+def test_the_reviewer_only_numbers_are_rounded_to_two_decimals():
+    at = run("approvals.py", queue())
+    line = next(t.value for t in at.tabs[1].text if "score" in t.value and "usual rate" in t.value)
+    assert "score 0.61 (usual rate 0.38)" in line
+
+
+def test_the_test_email_box_says_under_a_minute():
+    at = run("approvals.py", queue())
+    assert any("A run usually takes under a minute." in t.value for t in at.text)
+    assert not any("15 to 80" in t.value for t in at.text)
+
+
+def test_the_upload_box_states_the_real_limit_in_words():
+    at = run("issues.py", FakeClient())
+    assert any("at most 1 MB" in t.value and "core.loader --dir" in t.value for t in at.text)
+
+
+def test_streamlit_upload_limit_matches_the_api_limit_and_the_deploy_button_is_hidden():
+    import tomllib
+
+    import yaml
+
+    cfg = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text("utf-8"))
+    policy = yaml.safe_load((ROOT / "data" / "policy.yaml").read_text("utf-8"))
+    assert cfg["server"]["maxUploadSize"] * 1024 * 1024 == policy["api"]["max_upload_bytes"]
+    assert cfg["client"]["toolbarMode"] == "minimal"
+    assert cfg["server"]["address"] == "127.0.0.1"
 
 
 def test_customer_email_is_never_rendered_as_markdown_or_html():

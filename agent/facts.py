@@ -55,14 +55,14 @@ def build_facts(intent: str | None, containers: list[str], results: dict, as_of:
                              "at": fmt_time(e["timestamp"])} for e in tl["events"]])
         # What the model sees depends on the question (it cannot use what it is not given):
         #   where_is  -> the timeline only
-        #   free_time -> the timeline + the free-time fields (NO charge totals)
+        #   free_time and risk_alert -> the timeline + the free-time fields (NO charge totals)
         #   charges   -> the timeline + the charges
-        if intent == "free_time":
+        if intent in ("free_time", "risk_alert"):  # an alert is about the end of free time
             ft = r.get("free_time") or {}
             if ft.get("ok"):
                 item["free_time"] = {k: ft[k] for k in FREE_TIME_KEYS if ft.get(k) is not None}
                 item["still_in_yard"] = bool(ft["ongoing"])
-        elif intent in ("charges", "risk_alert"):
+        elif intent == "charges":
             ch = r.get("charges") or {}
             if ch.get("ok"):
                 item["charges"] = {k: ch[k] for k in CHARGE_KEYS if ch.get(k) is not None}

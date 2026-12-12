@@ -157,17 +157,18 @@ def answers_question(
 ) -> list[str]:
     """Does the draft contain what was asked? (Only that it is THERE, not that it is right.)
 
-    free_time: for every container, the remaining free days or the end date of the free time.
+    free_time and risk_alert: for every container, the remaining free days or the end date of
+    the free time (an alert that warns about charges must say when free time ends).
     charges:   for every container, the total.
     """
-    if intent not in ("free_time", "charges"):
+    if intent not in ("free_time", "charges", "risk_alert"):
         return []
     got = tokenize(draft, containers)
     numbers = set(got.numbers)
     problems = []
     for item in facts.get("containers", []):
         no = item.get("container_no")
-        if intent == "free_time" and "free_time" in item:
+        if intent in ("free_time", "risk_alert") and "free_time" in item:
             ft = item["free_time"]
             remaining = Decimal(str(ft["free_days_remaining"])).normalize()
             ends = ft.get("free_time_ends_on")
