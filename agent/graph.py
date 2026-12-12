@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import operator
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, TypedDict
 
@@ -28,7 +28,13 @@ from langgraph.types import Command, interrupt
 
 from agent import prompts, tools
 from agent.checks import self_check
-from agent.decisions import DecisionError, create_draft, get_draft, log_decision
+from agent.decisions import (
+    DecisionError,
+    create_draft,
+    finish_draft,
+    get_draft,
+    log_decision,
+)
 from agent.extract import extract_containers
 from agent.facts import build_facts
 from agent.llm import LLM, LLMUnavailable, complete_json
@@ -73,13 +79,15 @@ class Deps:
     policy: dict
     search: Any = search_rules  # (query, k) -> {"ok", "chunks"}; tests pass a fake
     model_dir: Any = None
+    nodes: dict | None = field(default=None, repr=False)  # filled by node_functions()
 
 
 def _halt(state: State, reason: str, detail: str | None = None) -> dict:
     return {} if state.get("halt") else {"halt": reason, "halt_detail": detail}
 
 
-def build_graph(deps: Deps):
+def make_nodes(deps: Deps) -> dict:
+    """The node functions. ONE set is shared by the CLI graph and the API graph."""
     policy = deps.policy["agent"]
     min_conf = float(policy["min_confidence"])
 
@@ -194,7 +202,7 @@ def build_graph(deps: Deps):
         out.update(kb_chunks=chunks, kb_error=None if found.get("ok", True) else found["error"])
         email = state.get("email_text") or NO_EMAIL
         try:
-            answer = complete_json(deps.llm, prompts.DRAFT_SYSTEM,
+            answer = complete_json(deps.llm, prompts.draft_system(intent),
                                    prompts.draft_user(email, intent or "other", facts, chunks))
         except LLMUnavailable as exc:
             return _halt(state, "llm_unavailable", str(exc)) | out
@@ -255,14 +263,21 @@ def build_graph(deps: Deps):
 
     def store(status: str):
         def node(state: State) -> dict:
-            draft_id = create_draft(
-                deps.conn, trigger=state["trigger"], email_text=state.get("email_text"),
+            fields = dict(
                 intent=state.get("intent"), containers=state.get("containers", []),
                 text=state.get("draft") or "", confidence=state.get("draft_confidence"),
                 status=status, route_reason=state.get("halt") if status == "needs_human" else None,
                 state=row_state(state),
                 as_of=datetime.fromisoformat(state["as_of"]) if state.get("as_of") else None,
             )
+            draft_id = state.get("draft_id")
+            if draft_id:  # the API created a processing row before the run: fill it in
+                if not finish_draft(deps.conn, draft_id, **fields):
+                    return {"path": [f"store_{status}"],
+                            "halt_detail": "result discarded: the row was no longer processing"}
+            else:
+                draft_id = create_draft(deps.conn, trigger=state["trigger"],
+                                        email_text=state.get("email_text"), **fields)
             return {"path": [f"store_{status}"], "draft_id": draft_id}
         return node
 
@@ -279,13 +294,34 @@ def build_graph(deps: Deps):
             return {"path": ["log_decision"], "halt_detail": f"not applied: {exc}"}
         return {"path": ["log_decision"]}
 
+    return {
+        "extract": extract, "scan": scan, "classify": classify, "gather": gather, "draft": draft,
+        "self_check": check, "route": route, "human_queue": store("needs_human"),
+        "store_pending": store("pending"), "approval": approval, "log_decision": decide,
+    }
+
+
+def node_functions(deps: Deps) -> dict:
+    """make_nodes(), built once per Deps: every graph built from the same Deps uses the very
+    same function objects (tests prove it)."""
+    if deps.nodes is None:
+        deps.nodes = make_nodes(deps)
+    return deps.nodes
+
+
+def build_graph(deps: Deps, *, pause_for_approval: bool = True):
+    """pause_for_approval=True  (CLI, tests): after store_pending the graph pauses at an
+                                interrupt and log_decision records the decision when resumed.
+       pause_for_approval=False (API): the run ends after store_pending. The drafts row is the
+                                source of truth and the API calls log_decision itself."""
+    nodes = node_functions(deps)
+    names = ["extract", "scan", "classify", "gather", "draft", "self_check", "route",
+             "human_queue", "store_pending"]
+    if pause_for_approval:
+        names += ["approval", "log_decision"]
     g = StateGraph(State)
-    for name, fn in [("extract", extract), ("scan", scan), ("classify", classify),
-                     ("gather", gather), ("draft", draft), ("self_check", check),
-                     ("route", route), ("human_queue", store("needs_human")),
-                     ("store_pending", store("pending")), ("approval", approval),
-                     ("log_decision", decide)]:
-        g.add_node(name, fn)
+    for name in names:
+        g.add_node(name, nodes[name])
     g.add_edge(START, "extract")
     for a, b in [("extract", "scan"), ("scan", "classify"), ("classify", "gather"),
                  ("gather", "draft"), ("draft", "self_check"), ("self_check", "route")]:
@@ -293,25 +329,29 @@ def build_graph(deps: Deps):
     g.add_conditional_edges("route", lambda s: s["route"],
                             {"human": "human_queue", "pending": "store_pending"})
     g.add_edge("human_queue", END)
-    g.add_edge("store_pending", "approval")
-    g.add_edge("approval", "log_decision")
-    g.add_edge("log_decision", END)
+    if pause_for_approval:
+        g.add_edge("store_pending", "approval")
+        g.add_edge("approval", "log_decision")
+        g.add_edge("log_decision", END)
+    else:
+        g.add_edge("store_pending", END)
     return g.compile(checkpointer=MemorySaver())
 
 
 # ---------------------------------------------------------------- running it
 def run_email(graph, email_text: str, as_of: datetime | None = None,
-              thread_id: str | None = None) -> dict:
+              thread_id: str | None = None, draft_id: int | None = None) -> dict:
     """Run the agent on a customer email. Returns the final state (+ thread_id).
     A draft that passes all checks stops at the approval step: state["draft_id"] is set and
     the row has status pending."""
-    return _invoke(graph, {"trigger": "email", "email_text": email_text,
+    return _invoke(graph, {"trigger": "email", "email_text": email_text, "draft_id": draft_id,
                            "as_of": as_of.isoformat() if as_of else None}, thread_id)
 
 
 def run_risk_alert(graph, container_no: str, as_of: datetime | None = None,
-                   thread_id: str | None = None) -> dict:
+                   thread_id: str | None = None, draft_id: int | None = None) -> dict:
     return _invoke(graph, {"trigger": "risk_alert", "email_text": "", "containers": [container_no],
+                           "draft_id": draft_id,
                            "as_of": as_of.isoformat() if as_of else None}, thread_id)
 
 
@@ -333,4 +373,5 @@ def resume(graph, thread_id: str, decision: str, reviewer_note: str | None = Non
     return dict(result)
 
 
-__all__ = ["Deps", "build_graph", "run_email", "run_risk_alert", "resume", "get_draft"]
+__all__ = ["Deps", "build_graph", "make_nodes", "node_functions", "run_email",
+           "run_risk_alert", "resume", "get_draft"]

@@ -8,6 +8,7 @@ Rules (each failure is listed; any failure means the draft goes to a human):
   promises    no waive / discount / refund / guarantee language.
   answers     a free_time draft states the remaining free days or the end date; a charges draft
               states the total (it can only check that the answer is THERE, not that it is right)
+  money       no amount / charge / USD talk when the facts hold no charge total
   internals   no risk score, SHAP or feature names (the customer sees only the risk band word).
 """
 
@@ -185,6 +186,27 @@ def answers_question(
     return problems
 
 
+# Words about money. A draft may only use them when the facts hold a charge total.
+MONEY_WORDS = re.compile(
+    r"\b(amounts?|usd|dollars?|owe[ds]?|owing|pay|pays|paying|payable|payments?|fees?|costs?|"
+    r"prices?|invoices?|charges?|charged)\b|[$€£]", re.IGNORECASE)
+# The risk sentence ("the chance of storage charges is higher than usual") is allowed without a
+# total: it is about a chance, not an amount.
+RISK_SENTENCE = re.compile(r"\bchance of (?:any |incurring |further )?(?:storage )?charges?\b",
+                           re.IGNORECASE)
+
+
+def money_without_total(draft: str, facts: dict) -> list[str]:
+    """Block money talk (amount, charge, USD, ...) when the facts hold no charge total."""
+    if any((item.get("charges") or {}).get("total") is not None
+           for item in facts.get("containers", [])):
+        return []
+    found = {m.group(0).lower() for m in MONEY_WORDS.finditer(RISK_SENTENCE.sub(" ", draft))}
+    if not found:
+        return []
+    return [f"mentions money ({', '.join(sorted(found))}) but the facts hold no charge total"]
+
+
 def self_check(
     draft: str, facts: dict, containers: list[str], intent: str | None = None
 ) -> CheckReport:
@@ -215,5 +237,6 @@ def self_check(
         problems.append(f"promise or waiver language: '{m.group(0)}'")
     for m in INTERNAL_WORDS.finditer(draft):
         problems.append(f"internal model detail in a customer reply: '{m.group(0)}'")
+    problems += money_without_total(draft, facts)
     problems += answers_question(intent, draft, facts, set(containers))
     return CheckReport(ok=not problems, problems=problems)

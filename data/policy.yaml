@@ -64,3 +64,12 @@ agent:
   risk_bands:
     lower_below_ratio: 0.85
     higher_above_ratio: 1.15
+
+# API (Phase 8)
+api:
+  max_upload_bytes: 1048576       # one EDI file, 1 MB
+  max_upload_files: 20            # files in one upload request
+  max_email_chars: 5000           # a customer email sent to the agent
+  max_processing: 20              # agent runs at the same time (queued + running)
+  processing_timeout_seconds: 600 # a run with no result after this goes to a human
+  agent_workers: 2                # parallel agent runs (Gemini free tier is rate limited)

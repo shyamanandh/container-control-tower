@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from core.loader import load_directory
 from core.timeline import (
     TimelineEvent,
     build_timeline,
@@ -157,11 +156,10 @@ def test_timeline_is_json_friendly_for_the_agent():
 
 # ------------------------------------------------------------------ database
 @pytest.fixture
-def loaded(conn, small_dataset):
-    out, truth = small_dataset
-    load_directory(conn, out)
-    snapshot = conn.execute("SELECT max(received_at) FROM edi_files").fetchone()[0]
-    return conn, truth, snapshot
+def loaded(ro_conn, small_dataset):  # read-only tests share one loaded schema per module
+    truth = small_dataset[1]
+    snapshot = ro_conn.execute("SELECT max(received_at) FROM edi_files").fetchone()[0]
+    return ro_conn, truth, snapshot
 
 
 def test_get_timeline_reads_the_database(loaded):

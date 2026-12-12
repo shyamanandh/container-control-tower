@@ -183,3 +183,15 @@ def test_every_simulated_file_parses_and_event_counts_match(small_dataset):
         assert all(e.source_file == entry["filename"] for e in result.events)
         total += len(result.events)
     assert total > 100
+
+
+def test_a_una_line_before_unb_is_accepted_and_odd_separators_are_not(small_dataset):
+    from parsers import parse_text
+
+    f = sorted((small_dataset[0] / "edi").glob("*.edi"))[0]
+    text = f.read_text("utf-8")
+    plain = parse_text(text, f.name)
+    with_una = parse_text("UNA:+.? '\n" + text, f.name)
+    assert len(with_una.events) == len(plain.events) > 0
+    odd = parse_text("UNA;*,! \n" + text, f.name)
+    assert "UNA" in odd.message

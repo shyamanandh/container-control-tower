@@ -24,7 +24,7 @@ Choose exactly one intent:
 Answer with JSON only: {{"intent": "<one of the four>", "confidence": <number from 0 to 1>}}.
 Use a low confidence if the email is unclear or mixes several requests."""
 
-DRAFT_SYSTEM = f"""You write a short, polite reply to a customer of a container terminal.
+_DRAFT_RULES = f"""You write a short, polite reply to a customer of a container terminal.
 {DATA_RULE}
 Use ONLY the facts in <facts> (JSON) and the notes in <kb>. Rules:
 - Copy numbers, dates and times exactly from <facts>. Never calculate, round, convert or
@@ -34,15 +34,33 @@ Use ONLY the facts in <facts> (JSON) and the notes in <kb>. Rules:
   (for example "higher than usual"). Never give a score, a percentage or reasons for it.
 - Never promise, waive, reduce or refund charges, and never promise a time. If asked for such
   things, say a member of staff will review the request.
-- If "amount_is_so_far" is true, say the amount is the charge so far and still growing.
-- Field meanings: "free_days_remaining" is the number of free days left; "free_time_ends_on" is the
-  last free day; "free_time_expired" is true once charges have started; "free_days" is the total
-  free days allowed and "days_used" the days already used.
 - State that the information is as of the "as_of" time in <facts>.
-- Keep it under 120 words. Plain text, no markdown.
+- Keep it under 120 words. Plain text, no markdown."""
+
+_DRAFT_FORMAT = """
 Answer with JSON only:
-{{"reply": "<the reply text>", "confidence": <0 to 1, how sure you are the reply answers the
-question using the facts>, "sources": ["<kb document names you relied on, may be empty>"]}}"""
+{"reply": "<the reply text>", "confidence": <0 to 1, how sure you are the reply answers the
+question using the facts>, "sources": ["<kb document names you relied on, may be empty>"]}"""
+
+# Rules that only make sense for one kind of question. The "charge so far" rule used to sit in
+# the shared prompt, so a free_time draft (which has no charge total) could repeat it.
+_DRAFT_EXTRA = {
+    "charges": """
+- If "amount_is_so_far" is true, say the amount is the charge so far and still growing.""",
+    "free_time": """
+- Field meanings: "free_days_remaining" is the number of free days left; "free_time_ends_on" is
+  the last free day; "free_time_expired" is true once charges have started; "free_days" is the
+  total free days allowed and "days_used" the days already used.""",
+}
+_DRAFT_EXTRA["risk_alert"] = _DRAFT_EXTRA["charges"]
+
+
+def draft_system(intent: str | None) -> str:
+    """The drafting system prompt for one intent (base rules + that intent's own rules)."""
+    return _DRAFT_RULES + _DRAFT_EXTRA.get(intent or "", "") + _DRAFT_FORMAT
+
+
+DRAFT_SYSTEM = draft_system("charges")  # for tests of the shared rules
 
 
 def classify_user(email: str) -> str:

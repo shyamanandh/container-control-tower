@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -92,8 +93,13 @@ def _first_merge(parsed: ParsedFile) -> list[tuple]:
     ]
 
 
+def sha256_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def load_file(
-    conn: psycopg.Connection, filename: str, manifest_entry: dict, result: ParsedFile | ParseFailure
+    conn: psycopg.Connection, filename: str, manifest_entry: dict,
+    result: ParsedFile | ParseFailure, sha256: str | None = None,
 ) -> None:
     """Replace everything we know about one file, in one transaction."""
     failed = isinstance(result, ParseFailure)
@@ -101,18 +107,21 @@ def load_file(
     with conn.transaction():
         conn.execute(
             """
-            INSERT INTO edi_files (filename, message_type, received_at, parse_status)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO edi_files
+                (filename, message_type, received_at, parse_status, content_sha256)
+            VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (filename) DO UPDATE SET
                 message_type = EXCLUDED.message_type,
                 received_at = EXCLUDED.received_at,
-                parse_status = EXCLUDED.parse_status
+                parse_status = EXCLUDED.parse_status,
+                content_sha256 = EXCLUDED.content_sha256
             """,
             (
                 filename,
                 message_type,
                 manifest_entry["received_at"],
                 "failed" if failed else "parsed",
+                sha256,
             ),
         )
         conn.execute("DELETE FROM events WHERE source_file = %s", (filename,))
@@ -162,8 +171,10 @@ def load_directory(conn: psycopg.Connection, data_dir: Path) -> LoadReport:
     report = LoadReport(files_total=len(manifest))
     for entry in manifest:
         filename = entry["filename"]
-        result = parse_file(data_dir / "edi" / filename)
-        load_file(conn, filename, entry, result)
+        path = data_dir / "edi" / filename
+        result = parse_file(path)
+        digest = sha256_of(path.read_bytes()) if path.exists() else None
+        load_file(conn, filename, entry, result, digest)
         if isinstance(result, ParseFailure):
             report.files_failed += 1
             report.failures.append((filename, result.message))

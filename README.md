@@ -225,6 +225,49 @@ the graph pauses with `interrupt()`), then `log_decision`.
 - **Tools are chosen by code, not by the LLM** (safer and testable, less flexible).
 - Risk alerts are produced on demand (`run_risk_alert`); no automatic "high-risk" threshold exists yet.
 
+## API (Phase 8a)
+
+Start it (needs the database: `docker compose up -d db`):
+
+```powershell
+.venv\Scripts\python -m api        # http://127.0.0.1:8000  (interactive docs at /docs)
+```
+
+| Endpoint | What it does |
+|---|---|
+| `GET /meta` | data time, counts, whether Gemini is configured (never the key) |
+| `GET /issues` | validation issues; filters `rule`, `severity`, `container`, `source_file`; real error/warning counts |
+| `GET /risk` | risk scores with plain-language reasons (reviewer only) |
+| `POST /files/upload` | upload `.edi` files (`replace=true` to replace a file with the same name) |
+| `POST /agent/email` | returns `202 {id, status: "processing"}`; the agent runs in the background |
+| `POST /agent/risk-alert` | same, for a scored container |
+| `GET /approvals`, `GET /approvals/{id}` | the queue; poll the id until it is no longer `processing` |
+| `POST /approvals/{id}` | `approve`, `edit` (needs `edited_text`) or `reject` |
+
+Rules worth knowing:
+
+- **Upload.** Base file name only, `.edi`, letters/digits/`._-`; size limit from `policy.yaml`; the
+  content must start with `UNB` (an optional `UNA` line first is fine). The received time is the
+  date and time inside the file (UNB), never the clock. Same name and same bytes: `unchanged`. Same
+  name, different bytes: `409` unless `replace=true`. A replace deletes that file's old events and
+  issues, loads the new file and re-runs the rules in ONE transaction; if anything fails the old
+  data stays. A replacement that cannot be parsed is refused and the old file is kept.
+- **Processing.** The agent is slow (tens of seconds), so the row is created as `processing` first.
+  A failed run becomes `needs_human` (`agent_error`, only the error type is stored). After a
+  server restart, any leftover `processing` row becomes `needs_human` (`interrupted_by_restart`);
+  one older than `processing_timeout_seconds` becomes `needs_human` (`timeout`).
+- **Risk band.** Once a container is past its free time, the risk page and the agent's facts show
+  no band (it would be meaningless); the page says free time already ended.
+- **Not "sent".** Approving only logs; nothing leaves the machine.
+
+### API limitations
+
+- Local only: it binds to 127.0.0.1 and has **no login**. Do not expose it to a network.
+  CORS allows only the Streamlit page on localhost:8501.
+- Background runs use threads inside the server process, so a restart loses runs in progress
+  (they are handed to a human, as above).
+- Risk scores are recomputed after an upload with the saved model; they are not retrained.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong

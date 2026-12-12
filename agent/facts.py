@@ -28,6 +28,13 @@ CHARGE_KEYS = ("currency", "free_days", "days_used", "chargeable_days", "base_da
                "escalated_days", "escalated_rate", "total", "note")
 
 
+def already_over(result: dict) -> bool:
+    """True if this container is already past its free time (charges have started)."""
+    free = result.get("free_time") or {}
+    charges = result.get("charges") or {}
+    return bool(free.get("free_time_expired")) or (charges.get("chargeable_days") or 0) > 0
+
+
 def fmt_time(iso: str) -> str:
     return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M")
 
@@ -63,7 +70,9 @@ def build_facts(intent: str | None, containers: list[str], results: dict, as_of:
         if intent in ("free_time", "charges", "risk_alert"):
             risk = r.get("risk") or {}
             in_yard = tl["direction"] == "import" and tl["state"] == "discharged"
-            if risk.get("available") and in_yard:
+            # The score predicts "will it go over free time". Once it has, the question is
+            # moot, so the band is left out (saying "about usual" there would mislead).
+            if risk.get("available") and in_yard and not already_over(r):
                 item["risk"] = risk["band"]  # the band word only: no score, no reasons
         out["containers"].append(item)
     return out

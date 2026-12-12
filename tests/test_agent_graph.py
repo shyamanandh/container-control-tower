@@ -12,60 +12,15 @@ from agent.decisions import DecisionError, get_draft, log_decision
 from agent.graph import RISK_DISCLAIMER, Deps, build_graph, resume, run_email, run_risk_alert
 from agent.llm import LLMUnavailable, get_llm
 from core.charges import ChargeError
-from core.loader import load_directory
 from core.policy import load_policy
 from core.timeline import get_timeline
-
-
-class FakeLLM:
-    """Scripted stand-in for Gemini. Records every prompt it receives."""
-
-    def __init__(self, intent="charges", intent_conf=0.95, draft_conf=0.9, reply=None,
-                 fail=False, bad_intent=False):
-        self.intent, self.intent_conf, self.draft_conf = intent, intent_conf, draft_conf
-        self.reply, self.fail, self.bad_intent = reply, fail, bad_intent
-        self.prompts: list[tuple[str, str]] = []
-
-    def complete(self, system, user):
-        self.prompts.append((system, user))
-        if self.fail:
-            raise LLMUnavailable("fake outage")
-        if system.startswith("You classify"):
-            return json.dumps({"intent": "banana" if self.bad_intent else self.intent,
-                               "confidence": self.intent_conf})
-        facts = json.loads(re.search(r"<facts>\n(.*?)\n</facts>", user, re.S).group(1))
-        text = self.reply(facts) if self.reply else faithful(facts)
-        return json.dumps({"reply": text, "confidence": self.draft_conf,
-                           "sources": ["sample_policy.md"]})
-
-
-def faithful(facts):
-    """A correct reply built only from the facts."""
-    parts = []
-    for c in facts["containers"]:
-        if not c["found"]:
-            parts.append(f"We could not find container {c['container_no']}.")
-            continue
-        line = f"Container {c['container_no']} {c['status']}."
-        if "free_time" in c:
-            ft = c["free_time"]
-            line += (f" Free days remaining: {ft['free_days_remaining']}; free time ends on "
-                     f"{ft['free_time_ends_on']}.")
-        if "charges" in c:
-            ch = c["charges"]
-            line += (f" Free days: {ch['free_days']}; days used: {ch['days_used']}; "
-                     f"total {ch['currency']} {ch['total']}.")
-        if "risk" in c:
-            line += f" The chance of storage charges is {c['risk']}."
-        parts.append(line)
-    parts.append(f"Information is as of {facts['as_of']}. Staff will confirm.")
-    return " ".join(parts)
+from tests.helpers import FakeLLM
 
 
 @pytest.fixture
-def env(conn, small_dataset, tmp_path):
+def env(reset_agent_tables, small_dataset, tmp_path):
+    conn = reset_agent_tables  # one loaded schema per module; drafts/scores are emptied per test
     out, truth = small_dataset
-    load_directory(conn, out)
     snapshot = tools.snapshot_time(conn)
     policy = load_policy()
     boxes = {}

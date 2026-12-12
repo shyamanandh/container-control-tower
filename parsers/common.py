@@ -68,7 +68,12 @@ def _dtm(seg: Segment) -> tuple[str | None, str | None]:
 def _read_envelope(text: str):
     if not text.strip():
         raise ParseError("empty file")
-    if not text.lstrip().startswith("UNB"):
+    text = text.lstrip()
+    if text.startswith("UNA"):  # optional service string advice; only the standard one is used
+        if text[3:9] != ":+.? '":
+            raise ParseError("unsupported UNA separators (only the standard ones are accepted)")
+        text = text[9:].lstrip()
+    if not text.startswith("UNB"):
         raise ParseError("file does not start with UNB")
     unz = _UNZ_RE.search(text)
     if not unz:

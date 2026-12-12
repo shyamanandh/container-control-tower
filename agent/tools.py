@@ -83,6 +83,15 @@ def risk_band(score: float, base_rate: float, policy: dict) -> str:
     return "about usual"
 
 
+def load_base_rate(model_dir: Path = MODEL_DIR) -> float | None:
+    """The share of past imports that went over free time (saved with the model)."""
+    try:
+        meta = json.loads((model_dir / f"{MODEL_VERSION}_meta.json").read_text("utf-8"))
+        return float(meta["base_rate"])
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def get_risk_tool(
     conn: psycopg.Connection, container_no: str, policy: dict, model_dir: Path = MODEL_DIR
 ) -> dict:

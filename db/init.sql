@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS edi_files (
     received_at  TIMESTAMP DEFAULT now(),
     parse_status TEXT NOT NULL DEFAULT 'pending'
 );
+-- Phase 8: hash of the file's bytes, to tell "same file again" from "same name, new content".
+ALTER TABLE edi_files ADD COLUMN IF NOT EXISTS content_sha256 TEXT;
 
 CREATE TABLE IF NOT EXISTS issues (
     id           SERIAL PRIMARY KEY,
@@ -86,14 +88,11 @@ ALTER TABLE drafts ADD COLUMN IF NOT EXISTS as_of         TIMESTAMP;
 ALTER TABLE drafts ADD COLUMN IF NOT EXISTS created_at    TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE drafts ADD COLUMN IF NOT EXISTS updated_at    TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE drafts ADD COLUMN IF NOT EXISTS decided_at    TIMESTAMPTZ;
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                   WHERE conname = 'drafts_status_check' AND conrelid = 'drafts'::regclass) THEN
-        ALTER TABLE drafts ADD CONSTRAINT drafts_status_check
-            CHECK (status IN ('needs_human', 'pending', 'approved', 'edited', 'rejected'));
-    END IF;
-END $$;
+-- 'processing' = an API run is still working on it (Phase 8). The check is dropped and added
+-- again on every run, so an existing database picks up new statuses.
+ALTER TABLE drafts DROP CONSTRAINT IF EXISTS drafts_status_check;
+ALTER TABLE drafts ADD CONSTRAINT drafts_status_check
+    CHECK (status IN ('processing', 'needs_human', 'pending', 'approved', 'edited', 'rejected'));
 
 -- One row per status change of a draft, with a timestamp and the reviewer's note.
 CREATE TABLE IF NOT EXISTS draft_events (

@@ -9,7 +9,6 @@ import pandas as pd
 import pytest
 import xgboost as xgb
 
-from core.loader import load_directory
 from core.policy import load_policy
 from ml import explain
 from ml.explain import contributions, top_reasons
@@ -202,10 +201,8 @@ def test_model_save_and_load_roundtrip(experiment, fake, tmp_path):
 
 # ------------------------------------------------------------------ database (auto-marked db)
 @pytest.fixture
-def loaded(conn, small_dataset):
-    out, _ = small_dataset
-    load_directory(conn, out)
-    return conn, out
+def loaded(reset_agent_tables, small_dataset):
+    return reset_agent_tables, small_dataset[0]
 
 
 def test_dataset_from_postgres_equals_dataset_from_files(loaded):
