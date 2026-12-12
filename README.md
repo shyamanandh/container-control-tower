@@ -22,6 +22,25 @@ docker compose up -d db     # Postgres on localhost:5433
 .venv\Scripts\ruff check .
 ```
 
+## How to run
+
+Three steps, each in its own PowerShell window, from the project folder:
+
+```powershell
+# 1. database
+docker compose up -d db
+
+# 2. API  (http://127.0.0.1:8000, docs at /docs)
+.venv\Scripts\python -m api
+
+# 3. UI   (http://127.0.0.1:8501)
+.venv\Scripts\python -m streamlit run ui/app.py
+```
+
+The agent needs `GEMINI_API_KEY` in `.env` (see Setup). The UI only talks to the API over HTTP;
+if the API is not running, every page says "API not reachable". Both servers listen on this
+machine only (127.0.0.1) and there is no login.
+
 ## Validation rules
 
 Run `python -m validation.engine` (writes the `issues` table; safe to re-run) and
