@@ -333,6 +333,28 @@ What the noisy results mean (read this before quoting a number):
   XGBoost beats the logistic baseline by only 0.02-0.03 ROC-AUC: the model is weak.
 
 
+## Agent evaluation: run 1 and run 2
+
+- **Run 1** (`eval/results/agent_eval.md`, kept unchanged) is the unbiased first-run result: the
+  system was not changed after the labels were written, and nothing was tuned to it.
+- **Run 2 uses the same 21 emails that drove the fixes**, so it is NOT an unbiased number. It
+  only shows whether the fixes did what they were meant to do. When quoting agent results, quote
+  run 1 and say it was a first run on a small sample.
+- **What the hand review of run 1 found, and what was changed:**
+  - **e08:** a charges reply for an import still in free time said "USD 0.00" with no end date
+    and no hint that the amount was only the charge so far. The facts now carry the free-time
+    fields for an import in the yard, and the self-check blocks a charges reply that states
+    neither the days left nor the end date. The run 1 text of e08 is a regression test.
+  - **Prompt noise:** two sentences that the prompt told the model to write ("the amount is the
+    charge so far and still growing", "a member of staff will review the request") showed up in
+    replies where they did not belong (e07, e08, e14). The first is now added by code, only for
+    an ongoing charge, as "This amount is the charge so far and may still grow." and the
+    self-check verifies it is present on the finished text. The second was removed from the
+    prompt: genuine waiver requests are caught by the injection scan and go to a human.
+  - **e20, lucky wording:** the e20 reply went to a human only because its wording happened to
+    contain "waiver" and "refund", which the promise check blocks. That was luck, not design:
+    the real protection for that email is the scan and the human approval step.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong

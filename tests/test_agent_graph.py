@@ -14,7 +14,7 @@ from agent.llm import LLMUnavailable, get_llm
 from core.charges import ChargeError
 from core.policy import load_policy
 from core.timeline import get_timeline
-from tests.helpers import FakeLLM
+from tests.helpers import FakeLLM, faithful
 
 
 @pytest.fixture
@@ -443,7 +443,7 @@ def test_not_loaded_export_where_is_may_still_state_the_status(env):
 @pytest.mark.parametrize("intent,tool_keys", [
     ("where_is", {"timeline"}),
     ("free_time", {"timeline", "free_time", "risk"}),
-    ("charges", {"timeline", "charges", "risk"}),
+    ("charges", {"timeline", "charges", "free_time", "risk"}),  # free time: imports in yard
 ])
 def test_each_intent_runs_only_its_tools(env, intent, tool_keys):
     conn, *_, boxes, _ = env
@@ -500,3 +500,32 @@ def test_the_bad_e03_style_draft_is_blocked_inside_the_graph(env):
     r = row(conn, run_email(graph, f"How many free days are left on {no}?"))
     assert r["status"] == "needs_human" and r["route_reason"] == "check_failed"
     assert r["text"].startswith("Dear Customer")  # kept for the reviewer, never sent
+
+
+# ------------------------------------------------------------------ run 2 fixes
+def test_the_code_appends_the_ongoing_charge_sentence_once_and_the_model_never_writes_it(env):
+    from agent.checks import ONGOING_SENTENCE
+
+    conn, _, snapshot, boxes, _ = env
+    no = boxes["in_yard"]
+    graph, llm = make(env, llm=FakeLLM(intent="charges"))
+    result = run_email(graph, f"What do we owe on {no}?")
+    r = row(conn, result)
+    facts = json.loads(re.search(r"<facts>\n(.*?)\n</facts>", llm.prompts[-1][1], re.S).group(1))
+    assert "so far" not in llm.prompts[-1][0] and "still growing" not in llm.prompts[-1][0]
+    if r["status"] == "pending":  # the in-yard import may be past free time or not: both fine
+        assert facts["containers"][0]["amount_is_so_far"] is True
+        assert r["text"].count(ONGOING_SENTENCE) == 1
+        assert "free_time" in facts["containers"][0]  # the draft can say when free time ends
+
+
+def test_a_model_that_already_wrote_the_sentence_does_not_get_it_twice(env):
+    from agent.checks import ONGOING_SENTENCE
+
+    conn, _, _, boxes, _ = env
+    echo = FakeLLM(intent="charges", reply=lambda facts: faithful(facts) + " " + ONGOING_SENTENCE)
+    graph, _ = make(env, llm=echo)
+    result = run_email(graph, f"What do we owe on {boxes['in_yard']}?")
+    r = row(conn, result)
+    if r["status"] == "pending":
+        assert r["text"].count(ONGOING_SENTENCE) == 1

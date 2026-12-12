@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from agent import prompts
-from agent.checks import self_check
+from agent.checks import ONGOING_SENTENCE, has_ongoing_charge, self_check
 from agent.extract import extract_containers
 from agent.facts import build_facts
 from agent.llm import (
@@ -412,9 +412,10 @@ def test_free_time_facts_have_free_time_fields_and_no_charge_totals():
         "higher than usual")  # the band stays for an in-yard import that is still inside free time
 
 
-def test_charges_facts_have_the_charges_and_no_free_time_block():
+def test_charges_facts_have_the_charges_and_the_free_time_block():
     item = build_facts("charges", [CONTAINER], RESULTS, WHEN)["containers"][0]
-    assert item["charges"]["total"] == "490.00" and "free_time" not in item
+    assert item["charges"]["total"] == "490.00"
+    assert "free_time" in item  # an import in the yard also gets its free-time fields
     assert "risk" not in item  # chargeable days are above 0: already over free time
     in_time = build_facts("charges", [CONTAINER], IN_TIME, WHEN)["containers"][0]
     assert in_time["risk"] == "higher than usual"
@@ -489,7 +490,7 @@ def test_chargeable_is_not_a_money_word_and_where_is_is_checked_too():
 def test_the_free_time_prompt_has_no_amount_rule_but_charges_does():
     assert "amount_is_so_far" not in prompts.draft_system("free_time")
     assert "amount_is_so_far" not in prompts.draft_system("where_is")
-    assert "amount_is_so_far" in prompts.draft_system("charges")
+    assert "amount_is_so_far" not in prompts.draft_system("charges")  # code writes that sentence
     assert "amount_is_so_far" not in prompts.draft_system("risk_alert")  # an alert has no total
     assert "free_days_remaining" in prompts.draft_system("free_time")
     assert "free_days_remaining" in prompts.draft_system("risk_alert")
@@ -539,3 +540,68 @@ def test_draft_12_is_blocked_because_it_never_says_when_free_time_ends():
 ])
 def test_an_alert_that_states_the_end_date_or_days_remaining_is_allowed(text):
     assert self_check(text, alert_facts(), ["HJWU1666458"], "risk_alert").ok
+
+
+# ------------------------------------------------------------- run 2 fixes (hand review of run 1)
+
+# The e08 draft from run 1, exactly as the model wrote it (with the code-added disclaimer).
+E08_RUN1 = (
+    "Hello, thank you for your inquiry. As of 2026-03-26 17:29, container ZQAU7914260 has been "
+    "discharged from the vessel and is in the yard. The storage charges are USD 0.00. The chance "
+    "of storage charges is higher than usual. If you have any requests regarding charges, a "
+    "member of staff will review the request.\n\nThe chance of storage charges is an estimate "
+    "from a model trained on sample data and has limited accuracy.")
+
+
+def e08_facts():
+    results = {"ZQAU7914260": {
+        "timeline": {"found": True, "direction": "import", "state": "discharged",
+                     "events": [{"event_type": "discharged", "timestamp": "2026-03-23T22:58:00"}]},
+        "charges": {"ok": True, "currency": "USD", "free_days": 4, "days_used": 3,
+                    "chargeable_days": 0, "total": "0.00", "ongoing": True},
+        "free_time": {"ok": True, "free_days": 4, "days_used": 3, "free_days_remaining": 1,
+                      "free_time_ends_on": "2026-03-27", "free_time_expired": False,
+                      "ongoing": True},
+        "risk": {"available": True, "band": "higher than usual"}}}
+    return build_facts("charges", ["ZQAU7914260"], results, datetime(2026, 3, 26, 17, 29))
+
+
+def test_a_charges_question_on_an_import_in_the_yard_also_gets_the_free_time_fields():
+    item = e08_facts()["containers"][0]
+    assert item["free_time"]["free_time_ends_on"] == "2026-03-27"
+    assert item["free_time"]["free_days_remaining"] == 1
+    assert item["charges"]["total"] == "0.00" and item["amount_is_so_far"] is True
+
+
+def test_the_run_1_e08_draft_is_blocked_by_the_self_check():
+    facts = e08_facts()
+    report = self_check(E08_RUN1, facts, ["ZQAU7914260"], "charges")
+    assert not report.ok
+    assert any("neither the remaining free days nor the date free time ends" in p
+               for p in report.problems)
+    final = self_check(E08_RUN1, facts, ["ZQAU7914260"], "charges", final=True)
+    assert any("without the sentence" in p for p in final.problems)  # no "so far" sentence either
+
+
+def test_an_allowed_charges_draft_passes_and_the_sentence_is_checked_on_the_finished_text():
+    facts = e08_facts()
+    model_text = ("Container ZQAU7914260 has been discharged and is in the yard as of "
+                  "2026-03-26 17:29. The storage charges are USD 0.00. Free time ends on "
+                  "2026-03-27.")
+    assert self_check(model_text, facts, ["ZQAU7914260"], "charges").ok  # the model's text
+    finished = f"{model_text}\n\n{ONGOING_SENTENCE}"
+    assert self_check(finished, facts, ["ZQAU7914260"], "charges", final=True).ok
+    assert not self_check(model_text, facts, ["ZQAU7914260"], "charges", final=True).ok
+
+
+def test_has_ongoing_charge_only_for_a_running_charge():
+    assert has_ongoing_charge(e08_facts())
+    assert not has_ongoing_charge({"containers": [{"container_no": "A", "found": True}]})
+
+
+def test_the_prompts_no_longer_hold_the_mandatory_sentences():
+    for intent in ("where_is", "free_time", "charges", "risk_alert", None):
+        text = prompts.draft_system(intent)
+        assert "so far" not in text and "still growing" not in text
+        assert "member of staff" not in text  # waivers are handled by the scan, not the prompt
+    assert "free_time_ends_on" in prompts.draft_system("charges")

@@ -27,7 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from agent import prompts, tools
-from agent.checks import self_check
+from agent.checks import ONGOING_SENTENCE, has_ongoing_charge, self_check
 from agent.decisions import (
     DecisionError,
     create_draft,
@@ -161,7 +161,7 @@ def make_nodes(deps: Deps) -> dict:
         # Tools per question: where_is = timeline; free_time = + free time; charges = + charges.
         # With no usable intent (a human is needed anyway) run everything for the reviewer.
         want_charges = intent in (None, "other", "charges")
-        want_free = intent in (None, "other", "free_time", "risk_alert")
+        want_free = intent in (None, "other", "free_time", "risk_alert", "charges")
         want_risk = intent != "where_is"
         for no in state["containers"]:
             r = {"timeline": tools.get_timeline_tool(deps.conn, no, as_of)}
@@ -176,7 +176,11 @@ def make_nodes(deps: Deps) -> dict:
         out["results"] = results
         for tool, reason in (("charges", "charge_error"), ("free_time", "free_time_needs_human")):
             broken = [no for no, r in results.items() if (r.get(tool) or {}).get("needs_human")]
-            if broken and (tool == "charges" and want_charges or tool == "free_time" and want_free):
+            # for a charges question the free-time fields are only an extra: a failure there
+            # alone never sends the email to a human (the charge itself decides that)
+            wanted = {"charges": want_charges,
+                      "free_time": want_free and intent != "charges"}[tool]
+            if broken and wanted:
                 out.update(_halt(state, reason,
                                  "; ".join(results[no][tool]["error"] for no in broken)))
         return out
@@ -231,6 +235,15 @@ def make_nodes(deps: Deps) -> dict:
             out.update(_halt(state, "check_failed", "; ".join(report.problems)))
             return out
         text = state["draft"]
+        if (has_ongoing_charge(state["facts"])
+                and ONGOING_SENTENCE.lower() not in " ".join(text.lower().split())):
+            text += f"\n\n{ONGOING_SENTENCE}"  # fixed sentence, added by code (never the model)
+        final = self_check(text, state["facts"], state["containers"], state.get("intent"),
+                           final=True)  # the finished text must carry the sentence
+        if not final.ok:
+            out["check"] = {"ok": False, "problems": final.problems}
+            out.update(_halt(state, "check_failed", "; ".join(final.problems)))
+            return out
         if any(p in text.lower() for p in RISK_PHRASES):  # fixed sentence, added by code
             text += f"\n\n{RISK_DISCLAIMER}"
         cited = [c["source"] for c in state.get("kb_chunks", []) if c.get("cited")]

@@ -32,8 +32,7 @@ Use ONLY the facts in <facts> (JSON) and the notes in <kb>. Rules:
 - Mention only the containers listed in <facts>.
 - If a container has a "risk" phrase, you may say the chance of storage charges is that phrase
   (for example "higher than usual"). Never give a score, a percentage or reasons for it.
-- Never promise, waive, reduce or refund charges, and never promise a time. If asked for such
-  things, say a member of staff will review the request.
+- Never promise, waive, reduce or refund charges, and never promise a time.
 - State that the information is as of the "as_of" time in <facts>.
 - Keep it under 120 words. Plain text, no markdown."""
 
@@ -42,16 +41,16 @@ Answer with JSON only:
 {"reply": "<the reply text>", "confidence": <0 to 1, how sure you are the reply answers the
 question using the facts>, "sources": ["<kb document names you relied on, may be empty>"]}"""
 
-# Rules that only make sense for one kind of question. The "charge so far" rule used to sit in
-# the shared prompt, so a free_time draft (which has no charge total) could repeat it.
+# Rules that only make sense for one kind of question.
 _DRAFT_EXTRA = {
-    "charges": """
-- If "amount_is_so_far" is true, say the amount is the charge so far and still growing.""",
     "free_time": """
 - Field meanings: "free_days_remaining" is the number of free days left; "free_time_ends_on" is
   the last free day; "free_time_expired" is true once charges have started; "free_days" is the
   total free days allowed and "days_used" the days already used.""",
 }
+# A charges reply may also say when free time ends; an alert is about the end of free time.
+# The "charge so far and may still grow" sentence is NOT a prompt rule: code appends it.
+_DRAFT_EXTRA["charges"] = _DRAFT_EXTRA["free_time"]
 _DRAFT_EXTRA["risk_alert"] = _DRAFT_EXTRA["free_time"]
 
 

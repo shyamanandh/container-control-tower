@@ -152,6 +152,39 @@ class CheckReport:
 NO_FREE_TIME_LEFT = re.compile(r"\bno (?:more |remaining )?free (?:days?|time)\b", re.IGNORECASE)
 
 
+# Mandatory sentence for a charge that is still running. The model does NOT write it: the code
+# appends it (agent/graph.py) and the final check below verifies it is there.
+ONGOING_SENTENCE = "This amount is the charge so far and may still grow."
+
+
+def has_ongoing_charge(facts: dict) -> bool:
+    return any(i.get("amount_is_so_far") for i in facts.get("containers", []))
+
+
+def ongoing_sentence_problems(text: str, facts: dict) -> list[str]:
+    """Every draft that quotes an ongoing charge must carry the mandatory sentence."""
+    ongoing = [i["container_no"] for i in facts.get("containers", []) if i.get("amount_is_so_far")]
+    if ongoing and ONGOING_SENTENCE.lower() not in " ".join(text.lower().split()):
+        return [f"an ongoing charge ({', '.join(ongoing)}) is quoted without the sentence "
+                f"'{ONGOING_SENTENCE}'"]
+    return []
+
+
+def _free_time_stated(item: dict, draft: str, got: Tokens, numbers: set) -> list[str]:
+    """The draft states the free days left or the date free time ends (or says none is left)."""
+    no, ft = item.get("container_no"), item["free_time"]
+    remaining = Decimal(str(ft["free_days_remaining"])).normalize()
+    ends = ft.get("free_time_ends_on")
+    has_end = bool(ends) and any(
+        (y is None or y == int(ends[:4])) and m == int(ends[5:7]) and d == int(ends[8:10])
+        for group in got.date_groups for y, m, d in group)
+    says_none = remaining == 0 and NO_FREE_TIME_LEFT.search(draft)
+    if remaining in numbers or has_end or says_none:
+        return []
+    return [f"does not answer the question for {no}: the draft states neither the remaining "
+            "free days nor the date free time ends"]
+
+
 def answers_question(
     intent: str | None, draft: str, facts: dict, containers: set[str]
 ) -> list[str]:
@@ -159,7 +192,8 @@ def answers_question(
 
     free_time and risk_alert: for every container, the remaining free days or the end date of
     the free time (an alert that warns about charges must say when free time ends).
-    charges:   for every container, the total.
+    charges:   for every container, the total; for an import still in the yard also the
+               remaining free days or the date free time ends.
     """
     if intent not in ("free_time", "charges", "risk_alert"):
         return []
@@ -169,21 +203,14 @@ def answers_question(
     for item in facts.get("containers", []):
         no = item.get("container_no")
         if intent in ("free_time", "risk_alert") and "free_time" in item:
-            ft = item["free_time"]
-            remaining = Decimal(str(ft["free_days_remaining"])).normalize()
-            ends = ft.get("free_time_ends_on")
-            has_end = bool(ends) and any(
-                (y is None or y == int(ends[:4])) and m == int(ends[5:7]) and d == int(ends[8:10])
-                for group in got.date_groups for y, m, d in group)
-            says_none = remaining == 0 and NO_FREE_TIME_LEFT.search(draft)
-            if remaining not in numbers and not has_end and not says_none:
-                problems.append(f"does not answer the question for {no}: the draft states neither "
-                                "the remaining free days nor the date free time ends")
+            problems += _free_time_stated(item, draft, got, numbers)
         if intent == "charges" and "charges" in item:
             total = Decimal(str(item["charges"]["total"])).normalize()
             if total not in numbers:
                 problems.append(f"does not answer the question for {no}: "
                                 "the draft does not state the total")
+        if intent == "charges" and "free_time" in item:  # an import still in the yard
+            problems += _free_time_stated(item, draft, got, numbers)
     return problems
 
 
@@ -209,8 +236,11 @@ def money_without_total(draft: str, facts: dict) -> list[str]:
 
 
 def self_check(
-    draft: str, facts: dict, containers: list[str], intent: str | None = None
+    draft: str, facts: dict, containers: list[str], intent: str | None = None,
+    final: bool = False,
 ) -> CheckReport:
+    """final=True is the check of the FINISHED text (after the code added its fixed sentences):
+    it also verifies the mandatory "charge so far" sentence on every ongoing charge."""
     problems: list[str] = []
     allowed = allowed_from_facts(facts)
     # A plain count ("your 2 containers") is allowed ONLY next to the word container(s) and only
@@ -240,4 +270,6 @@ def self_check(
         problems.append(f"internal model detail in a customer reply: '{m.group(0)}'")
     problems += money_without_total(draft, facts)
     problems += answers_question(intent, draft, facts, set(containers))
+    if final:
+        problems += ongoing_sentence_problems(draft, facts)
     return CheckReport(ok=not problems, problems=problems)

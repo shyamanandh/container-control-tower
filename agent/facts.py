@@ -56,7 +56,7 @@ def build_facts(intent: str | None, containers: list[str], results: dict, as_of:
         # What the model sees depends on the question (it cannot use what it is not given):
         #   where_is  -> the timeline only
         #   free_time and risk_alert -> the timeline + the free-time fields (NO charge totals)
-        #   charges   -> the timeline + the charges
+        #   charges   -> the timeline + the charges (+ free-time fields for an import in the yard)
         if intent in ("free_time", "risk_alert"):  # an alert is about the end of free time
             ft = r.get("free_time") or {}
             if ft.get("ok"):
@@ -67,6 +67,11 @@ def build_facts(intent: str | None, containers: list[str], results: dict, as_of:
             if ch.get("ok"):
                 item["charges"] = {k: ch[k] for k in CHARGE_KEYS if ch.get(k) is not None}
                 item["amount_is_so_far"] = bool(ch["ongoing"])
+            ft = r.get("free_time") or {}
+            if ft.get("ok") and tl["direction"] == "import" and tl["state"] == "discharged":
+                # an import still in the yard: the reply can also say when free time ends
+                item["free_time"] = {k: ft[k] for k in FREE_TIME_KEYS if ft.get(k) is not None}
+                item["still_in_yard"] = bool(ft["ongoing"])
         if intent in ("free_time", "charges", "risk_alert"):
             risk = r.get("risk") or {}
             in_yard = tl["direction"] == "import" and tl["state"] == "discharged"
