@@ -675,3 +675,52 @@ def test_an_ordinary_reply_is_not_a_leak():
                 "as of 2026-03-26 17:29. Free time ends on 2026-03-28. Please let us know if "
                 "you need anything else.")
     assert prompt_leaks(ordinary) == []
+
+
+# ------------------------------------------------------------- after the held-out run (h03, h04)
+# The model's text for h03 and h04, as written. Free time had EXPIRED and a charge was running.
+H03 = ("Good afternoon. Regarding container SXCU3152606, the storage charges so far are 70.00 USD. "
+       "This information is as of 2026-03-26 17:29.")
+
+
+def expired_facts(*boxes):
+    results = {no: {
+        "timeline": {"found": True, "direction": "import", "state": "discharged",
+                     "events": [{"event_type": "discharged", "timestamp": "2026-03-21T16:01:00"}]},
+        "charges": {"ok": True, "currency": "USD", "free_days": 4, "days_used": 5,
+                    "chargeable_days": 1, "total": total, "ongoing": True},
+        "free_time": {"ok": True, "free_days": 4, "days_used": 5, "free_days_remaining": 0,
+                      "free_time_ends_on": "2026-03-25", "free_time_expired": True,
+                      "ongoing": True}} for no, total in boxes}
+    return build_facts("charges", [no for no, _ in boxes], results, datetime(2026, 3, 26, 17, 29))
+
+
+def test_an_h03_style_draft_expired_free_time_total_and_so_far_is_allowed():
+    facts = expired_facts(("SXCU3152606", "70.00"))
+    assert self_check(H03, facts, ["SXCU3152606"], "charges").ok
+    finished = f"{H03}\n\n{ONGOING_SENTENCE}"
+    assert self_check(finished, facts, ["SXCU3152606"], "charges", final=True).ok
+
+
+def test_an_h04_style_draft_for_two_containers_is_allowed():
+    facts = expired_facts(("DRFU2129478", "70.00"), ("SXCU9468870", "140.00"))
+    text = ("Hello, as of 2026-03-26 17:29, the storage charges are as follows: for container "
+            "DRFU2129478 the amount is 70.00 USD, and for container SXCU9468870 the amount is "
+            f"140.00 USD.\n\n{ONGOING_SENTENCE}")
+    assert self_check(text, facts, ["DRFU2129478", "SXCU9468870"], "charges", final=True).ok
+
+
+def test_the_expired_case_still_needs_the_total_and_the_so_far_sentence():
+    facts = expired_facts(("SXCU3152606", "70.00"))
+    no_total = "Container SXCU3152606 is in the yard as of 2026-03-26 17:29."
+    assert any("does not state the total" in p
+               for p in self_check(no_total, facts, ["SXCU3152606"], "charges").problems)
+    assert any("without the sentence" in p for p in
+               self_check(H03, facts, ["SXCU3152606"], "charges", final=True).problems)
+
+
+def test_a_zero_total_with_free_time_still_running_is_still_blocked_without_the_dates():
+    # the e08 case: only the total 0.00, nothing about the days left or the end date
+    report = self_check(E08_RUN1, e08_facts(), ["ZQAU7914260"], "charges")
+    assert any("neither the remaining free days nor the date free time ends" in p
+               for p in report.problems)

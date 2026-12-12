@@ -2,10 +2,12 @@
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1 import app_test as app_test_module
 
 from ui import common
 from ui.client import ApiClient, ApiError, ApiUnreachable
@@ -203,7 +205,12 @@ def test_issues_page_says_when_the_api_is_not_reachable():
     assert any("API not reachable" in e.value for e in at.error)
 
 
-def test_upload_report_marks_refusals_red_with_the_api_reason():
+def test_upload_report_marks_refusals_red_with_the_api_reason(tmp_path, monkeypatch):
+    # AppTest.from_function writes its script into one process-wide temp folder (Streamlit's
+    # TMP_DIR). On Windows that folder can disappear mid-run (FileNotFoundError), so this test
+    # gives Streamlit its own folder under pytest's tmp_path instead.
+    monkeypatch.setattr(app_test_module, "TMP_DIR", SimpleNamespace(name=str(tmp_path)))
+
     def page():
         from ui import common
         common.show_upload_report({

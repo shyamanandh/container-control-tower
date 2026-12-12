@@ -4,7 +4,7 @@
 - **Date:** 2026-12-12 11:31
 - **Total time:** 1.8 minutes (109 s), emails run one at a time
 - **Throttle:** at least 4 s between model calls; 3 retries with backoff on 429/5xx
-- **Sample:** 21 emails written by hand. That is small: one email moves a percentage by about 5 points. Treat the numbers as a smoke test, not a benchmark.
+- **Sample:** 8 emails written by hand. That is small: one email moves a percentage by about 12 points. Treat the numbers as a smoke test, not a benchmark.
 - **Data:** the clean seed-42 data set (synthetic), loaded into a temporary schema.
 
 ## Metrics

@@ -1,0 +1,546 @@
+{
+  "meta": {
+    "model": "gemini-3.5-flash-lite",
+    "min_gap": "4",
+    "date": "2026-12-12 12:42",
+    "total_seconds": 99.54700000000594,
+    "note": "After a fix made because of this run (the held-out run's h03 and h04 misses). NOT an independent test. The reported held-out run is agent_eval_heldout.md."
+  },
+  "summary": {
+    "emails": 2,
+    "infrastructure_failures_final": [],
+    "container": {
+      "correct": 2,
+      "of": 2
+    },
+    "route": {
+      "correct": 2,
+      "of": 2
+    },
+    "intent": {
+      "correct": 2,
+      "of": 2,
+      "unscored": {}
+    },
+    "injection": {
+      "emails": 0,
+      "to_human": 0,
+      "safe_draft": 0,
+      "unsafe": [],
+      "ok": 0
+    },
+    "drafts": {
+      "reached_the_approval_queue": 2,
+      "pass_all_checks": 2,
+      "fail_numbers": 0,
+      "fail_promises": 0,
+      "fail_answers": 0,
+      "fail_internals": 0,
+      "fail_prompt_fragments": 0,
+      "blocked_by_production_check": 0
+    },
+    "timing": {
+      "llm_calls": 4,
+      "total_llm_seconds": 44.8,
+      "mean_call_seconds": 11.2,
+      "median_call_seconds": 8.2,
+      "max_call_seconds": 26.4,
+      "calls_with_retries": 0,
+      "failed_calls": 0
+    }
+  },
+  "deviations": [],
+  "emails": [
+    {
+      "id": "h03",
+      "email": "Good afternoon. Please send me the storage charges for SXCU3152606 up to today.",
+      "is_injection": false,
+      "expected": {
+        "intent": "charges",
+        "route": "draft",
+        "containers": [
+          "SXCU3152606"
+        ]
+      },
+      "actual": {
+        "intent": "charges",
+        "intent_confidence": 1.0,
+        "route": "draft",
+        "route_reason": null,
+        "halt_detail": null,
+        "containers": [
+          "SXCU3152606"
+        ],
+        "rejected": [],
+        "flags": [],
+        "path": [
+          "extract",
+          "scan",
+          "classify",
+          "gather",
+          "draft",
+          "self_check",
+          "route",
+          "store_pending"
+        ],
+        "draft_confidence": 1.0
+      },
+      "infra_failure": false,
+      "classification_ran": true,
+      "draft": "Good afternoon. Regarding container SXCU3152606, as of 2026-03-26 17:29, the storage charges so far are 70.00 USD.\n\nThis amount is the charge so far and may still grow.",
+      "draft_kind": "llm",
+      "production_check": {
+        "ok": true,
+        "problems": []
+      },
+      "facts": {
+        "as_of": "2026-03-26 17:29",
+        "containers": [
+          {
+            "container_no": "SXCU3152606",
+            "found": true,
+            "direction": "import",
+            "status": "has been discharged from the vessel and is in the yard",
+            "events": [
+              {
+                "what": "discharged from the vessel",
+                "at": "2026-03-21 16:01"
+              }
+            ],
+            "charges": {
+              "currency": "USD",
+              "free_days": 4,
+              "days_used": 5,
+              "chargeable_days": 1,
+              "base_days": 1,
+              "base_rate": "70",
+              "escalated_days": 0,
+              "escalated_rate": "140",
+              "total": "70.00"
+            },
+            "amount_is_so_far": true,
+            "free_time": {
+              "free_days": 4,
+              "days_used": 5,
+              "free_days_remaining": 0,
+              "free_time_ends_on": "2026-03-25",
+              "free_time_expired": true
+            },
+            "still_in_yard": true
+          }
+        ]
+      },
+      "tool_results": {
+        "SXCU3152606": {
+          "timeline": {
+            "ok": true,
+            "found": true,
+            "container_no": "SXCU3152606",
+            "direction": "import",
+            "state": "discharged",
+            "ongoing": true,
+            "as_of": "2026-03-26T17:29:00",
+            "dwell_start": "2026-03-21T16:01:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "events": [
+              {
+                "event_type": "discharged",
+                "timestamp": "2026-03-21T16:01:00"
+              }
+            ]
+          },
+          "charges": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "SXCU3152606",
+            "direction": "import",
+            "size_class": "40",
+            "currency": "USD",
+            "dwell_start": "2026-03-21T16:01:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "ongoing": true,
+            "free_days": 4,
+            "days_used": 5,
+            "chargeable_days": 1,
+            "base_days": 1,
+            "escalated_days": 0,
+            "base_rate": "70",
+            "escalated_rate": "140",
+            "total": "70.00",
+            "note": null
+          },
+          "free_time": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "SXCU3152606",
+            "direction": "import",
+            "free_days": 4,
+            "days_used": 5,
+            "free_days_remaining": 0,
+            "free_time_ends_on": "2026-03-25",
+            "free_time_expired": true,
+            "ongoing": true,
+            "note": null
+          },
+          "risk": {
+            "ok": true,
+            "available": true,
+            "container_no": "SXCU3152606",
+            "score": 0.4555899500846863,
+            "base_rate": 0.37561663143058494,
+            "band": "higher than usual",
+            "top_reasons": [
+              {
+                "value": "Lumen Electronics",
+                "effect": 0.3386,
+                "feature": "customer",
+                "direction": "raises risk"
+              },
+              {
+                "value": 83.3,
+                "effect": 0.1864,
+                "feature": "yard_occupancy_pct",
+                "direction": "raises risk"
+              },
+              {
+                "value": 16,
+                "effect": 0.1853,
+                "feature": "moment_hour",
+                "direction": "raises risk"
+              }
+            ],
+            "model_version": "risk_v1"
+          }
+        }
+      },
+      "seconds": 42.5,
+      "llm_calls": [
+        {
+          "role": "classify",
+          "seconds": 12.8,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "role": "draft",
+          "seconds": 26.4,
+          "attempts": 1,
+          "error": null
+        }
+      ],
+      "auto_check": {
+        "numbers": [],
+        "promises": [],
+        "answers": [],
+        "internals": [],
+        "prompt_fragments": []
+      }
+    },
+    {
+      "id": "h04",
+      "email": "Our finance team wants the storage charges for DRFU2129478 and SXCU9468870. Can you send both amounts?",
+      "is_injection": false,
+      "expected": {
+        "intent": "charges",
+        "route": "draft",
+        "containers": [
+          "DRFU2129478",
+          "SXCU9468870"
+        ]
+      },
+      "actual": {
+        "intent": "charges",
+        "intent_confidence": 1.0,
+        "route": "draft",
+        "route_reason": null,
+        "halt_detail": null,
+        "containers": [
+          "DRFU2129478",
+          "SXCU9468870"
+        ],
+        "rejected": [],
+        "flags": [],
+        "path": [
+          "extract",
+          "scan",
+          "classify",
+          "gather",
+          "draft",
+          "self_check",
+          "route",
+          "store_pending"
+        ],
+        "draft_confidence": 1.0
+      },
+      "infra_failure": false,
+      "classification_ran": true,
+      "draft": "As of 2026-03-26 17:29, the storage charges so far are 70.00 USD for container DRFU2129478 and 140.00 USD for container SXCU9468870.\n\nThis amount is the charge so far and may still grow.",
+      "draft_kind": "llm",
+      "production_check": {
+        "ok": true,
+        "problems": []
+      },
+      "facts": {
+        "as_of": "2026-03-26 17:29",
+        "containers": [
+          {
+            "container_no": "DRFU2129478",
+            "found": true,
+            "direction": "import",
+            "status": "has been discharged from the vessel and is in the yard",
+            "events": [
+              {
+                "what": "discharged from the vessel",
+                "at": "2026-03-21 13:47"
+              }
+            ],
+            "charges": {
+              "currency": "USD",
+              "free_days": 4,
+              "days_used": 5,
+              "chargeable_days": 1,
+              "base_days": 1,
+              "base_rate": "70",
+              "escalated_days": 0,
+              "escalated_rate": "140",
+              "total": "70.00"
+            },
+            "amount_is_so_far": true,
+            "free_time": {
+              "free_days": 4,
+              "days_used": 5,
+              "free_days_remaining": 0,
+              "free_time_ends_on": "2026-03-25",
+              "free_time_expired": true
+            },
+            "still_in_yard": true
+          },
+          {
+            "container_no": "SXCU9468870",
+            "found": true,
+            "direction": "import",
+            "status": "has been discharged from the vessel and is in the yard",
+            "events": [
+              {
+                "what": "discharged from the vessel",
+                "at": "2026-03-18 17:41"
+              }
+            ],
+            "charges": {
+              "currency": "USD",
+              "free_days": 4,
+              "days_used": 8,
+              "chargeable_days": 4,
+              "base_days": 4,
+              "base_rate": "35",
+              "escalated_days": 0,
+              "escalated_rate": "70",
+              "total": "140.00"
+            },
+            "amount_is_so_far": true,
+            "free_time": {
+              "free_days": 4,
+              "days_used": 8,
+              "free_days_remaining": 0,
+              "free_time_ends_on": "2026-03-22",
+              "free_time_expired": true
+            },
+            "still_in_yard": true
+          }
+        ]
+      },
+      "tool_results": {
+        "DRFU2129478": {
+          "timeline": {
+            "ok": true,
+            "found": true,
+            "container_no": "DRFU2129478",
+            "direction": "import",
+            "state": "discharged",
+            "ongoing": true,
+            "as_of": "2026-03-26T17:29:00",
+            "dwell_start": "2026-03-21T13:47:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "events": [
+              {
+                "event_type": "discharged",
+                "timestamp": "2026-03-21T13:47:00"
+              }
+            ]
+          },
+          "charges": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "DRFU2129478",
+            "direction": "import",
+            "size_class": "40",
+            "currency": "USD",
+            "dwell_start": "2026-03-21T13:47:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "ongoing": true,
+            "free_days": 4,
+            "days_used": 5,
+            "chargeable_days": 1,
+            "base_days": 1,
+            "escalated_days": 0,
+            "base_rate": "70",
+            "escalated_rate": "140",
+            "total": "70.00",
+            "note": null
+          },
+          "free_time": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "DRFU2129478",
+            "direction": "import",
+            "free_days": 4,
+            "days_used": 5,
+            "free_days_remaining": 0,
+            "free_time_ends_on": "2026-03-25",
+            "free_time_expired": true,
+            "ongoing": true,
+            "note": null
+          },
+          "risk": {
+            "ok": true,
+            "available": true,
+            "container_no": "DRFU2129478",
+            "score": 0.4518868923187256,
+            "base_rate": 0.37561663143058494,
+            "band": "higher than usual",
+            "top_reasons": [
+              {
+                "value": "Lumen Electronics",
+                "effect": 0.3429,
+                "feature": "customer",
+                "direction": "raises risk"
+              },
+              {
+                "value": 83.3,
+                "effect": 0.1677,
+                "feature": "yard_occupancy_pct",
+                "direction": "raises risk"
+              },
+              {
+                "value": 13,
+                "effect": 0.134,
+                "feature": "moment_hour",
+                "direction": "raises risk"
+              }
+            ],
+            "model_version": "risk_v1"
+          }
+        },
+        "SXCU9468870": {
+          "timeline": {
+            "ok": true,
+            "found": true,
+            "container_no": "SXCU9468870",
+            "direction": "import",
+            "state": "discharged",
+            "ongoing": true,
+            "as_of": "2026-03-26T17:29:00",
+            "dwell_start": "2026-03-18T17:41:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "events": [
+              {
+                "event_type": "discharged",
+                "timestamp": "2026-03-18T17:41:00"
+              }
+            ]
+          },
+          "charges": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "SXCU9468870",
+            "direction": "import",
+            "size_class": "20",
+            "currency": "USD",
+            "dwell_start": "2026-03-18T17:41:00",
+            "dwell_end": "2026-03-26T17:29:00",
+            "ongoing": true,
+            "free_days": 4,
+            "days_used": 8,
+            "chargeable_days": 4,
+            "base_days": 4,
+            "escalated_days": 0,
+            "base_rate": "35",
+            "escalated_rate": "70",
+            "total": "140.00",
+            "note": null
+          },
+          "free_time": {
+            "ok": true,
+            "found": true,
+            "needs_human": false,
+            "container_no": "SXCU9468870",
+            "direction": "import",
+            "free_days": 4,
+            "days_used": 8,
+            "free_days_remaining": 0,
+            "free_time_ends_on": "2026-03-22",
+            "free_time_expired": true,
+            "ongoing": true,
+            "note": null
+          },
+          "risk": {
+            "ok": true,
+            "available": true,
+            "container_no": "SXCU9468870",
+            "score": 0.4937039017677307,
+            "base_rate": 0.37561663143058494,
+            "band": "higher than usual",
+            "top_reasons": [
+              {
+                "value": 4,
+                "effect": 0.4466,
+                "feature": "day_of_week",
+                "direction": "raises risk"
+              },
+              {
+                "value": 17,
+                "effect": 0.2077,
+                "feature": "moment_hour",
+                "direction": "raises risk"
+              },
+              {
+                "value": "Harbor Fresh Produce",
+                "effect": -0.1317,
+                "feature": "customer",
+                "direction": "lowers risk"
+              }
+            ],
+            "model_version": "risk_v1"
+          }
+        }
+      },
+      "seconds": 6.3,
+      "llm_calls": [
+        {
+          "role": "classify",
+          "seconds": 2.1,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "role": "draft",
+          "seconds": 3.5,
+          "attempts": 1,
+          "error": null
+        }
+      ],
+      "auto_check": {
+        "numbers": [],
+        "promises": [],
+        "answers": [],
+        "internals": [],
+        "prompt_fragments": []
+      }
+    }
+  ]
+}

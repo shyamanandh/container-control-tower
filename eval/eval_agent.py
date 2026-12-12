@@ -392,14 +392,16 @@ def _pct(a: int, b: int) -> str:
 def render(meta: dict, records: list[dict]) -> str:
     s = summarize(records)
     L = [f"# Agent evaluation: {s['emails']} hand-labelled emails, real Gemini", "",
+         *([f"> **{meta['note']}**", ""] if meta.get("note") else []),
          f"- **Model:** {meta['model']}",
          f"- **Date:** {meta['date']}",
          f"- **Total time:** {meta['total_seconds'] / 60:.1f} minutes "
          f"({meta['total_seconds']:.0f} s), emails run one at a time",
          f"- **Throttle:** at least {meta['min_gap']} s between model calls; 3 retries with "
          "backoff on 429/5xx",
-         "- **Sample:** 21 emails written by hand. That is small: one email moves a percentage "
-         "by about 5 points. Treat the numbers as a smoke test, not a benchmark.",
+         f"- **Sample:** {s['emails']} emails written by hand. That is small: one email moves a "
+         f"percentage by about {100 / s['emails']:.0f} points. Treat the numbers as a smoke test, "
+         "not a benchmark.",
          "- **Data:** the clean seed-42 data set (synthetic), loaded into a temporary schema.", "",
          "## Metrics", "", "| Measure | Result |", "|---|---|",
          f"| Container extraction (set equals the label) | "
@@ -560,13 +562,18 @@ def main() -> None:
     ap.add_argument("--name", default="agent_eval_run2",
                     help="output name under eval/results (run 1 is agent_eval and is never "
                          "overwritten by default)")
+    ap.add_argument("--note", default=None, help="a label printed at the top of the report")
+    ap.add_argument("--only", default=None, help="comma-separated email ids to run")
     ap.add_argument("--emails", default=None, help="a different test-email file (held-out set)")
     args = ap.parse_args()
     if args.name == "agent_eval":
         raise SystemExit("agent_eval is the reported first run; choose another --name")
-    meta, records = evaluate(
-        load_test_emails(Path(args.emails)) if args.emails else load_test_emails(),
-        resume=args.resume)
+    emails = load_test_emails(Path(args.emails)) if args.emails else load_test_emails()
+    if args.only:
+        wanted = set(args.only.split(","))
+        emails = [e for e in emails if e.id in wanted]
+    meta, records = evaluate(emails, resume=args.resume)
+    meta["note"] = args.note
     out = write_report(args.name, meta, records)
     print(f"\nwrote {out} ({meta['total_seconds'] / 60:.1f} min)")
 

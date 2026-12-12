@@ -240,8 +240,8 @@ def answers_question(
 
     free_time and risk_alert: for every container, the remaining free days or the end date of
     the free time (an alert that warns about charges must say when free time ends).
-    charges:   for every container, the total; for an import still in the yard also the
-               remaining free days or the date free time ends.
+    charges:   for every container, the total; for an import still in the yard whose total is
+               0.00 while free time has not expired, also the remaining free days or the end date.
     """
     if intent not in ("free_time", "charges", "risk_alert"):
         return []
@@ -257,8 +257,14 @@ def answers_question(
             if total not in numbers:
                 problems.append(f"does not answer the question for {no}: "
                                 "the draft does not state the total")
-        if intent == "charges" and "free_time" in item:  # an import still in the yard
-            problems += _free_time_stated(item, draft, got, numbers)
+        if intent == "charges" and "free_time" in item and "charges" in item:
+            # An import still in the yard. A total of 0.00 while free time is still running needs
+            # the days left or the end date (else "0.00" reads like "nothing to pay, ever").
+            # Once free time has expired and charges are running, the total plus the "so far"
+            # sentence is enough.
+            zero = Decimal(str(item["charges"]["total"])) == 0
+            if zero and not item["free_time"].get("free_time_expired"):
+                problems += _free_time_stated(item, draft, got, numbers)
     return problems
 
 

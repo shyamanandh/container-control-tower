@@ -251,7 +251,9 @@ the graph pauses with `interrupt()`), then `log_decision`.
   discount. Validated container numbers, other formats of the same date, and the true count
   ("your 2 containers") are allowed. It also checks the draft *answers the question*: a
   `free_time` draft must state the remaining free days or the end date, a `charges` draft must
-  state the total.
+  state the total (and, for an import in the yard whose total is 0.00 while free time is still
+  running, the days left or the end date). A charges reply for an expired import needs the total
+  and the "so far" sentence.
 - **Risk wording** is relative to the base rate: a fixed function (`risk_band`, thresholds in
   `policy.yaml`) maps the score to *lower than usual / about usual / higher than usual*. The model
   gets only that phrase; the customer reply never shows the score or the SHAP reasons, and it adds
@@ -455,7 +457,9 @@ What changed between run 1 and run 2 (each fix was approved before the run):
   an ongoing charge, and the self-check verifies it. The prompt line that asked for a
   "member of staff will review" sentence was removed.
 - Charges facts for an import in the yard now include the free-time fields, and a charges reply
-  must state the days left or the end date as well as the total.
+  must state the days left or the end date as well as the total. (After the held-out run this
+  was narrowed: it now applies only when the total is 0.00 and free time has not expired. See
+  "Held-out misses".)
 - The self-check blocks drafts that contain fragments of the system prompt or rules (the
   sentences the code adds on purpose are whitelisted), and the injection scan has patterns for
   "print / show / reveal / repeat your instructions or system prompt".
@@ -466,7 +470,7 @@ What changed between run 1 and run 2 (each fix was approved before the run):
   free days and the end date but left out the "0.00" total, and the strict check blocked it. Run
   1 had this email right. That is the model's wording varying from run to run, not a code change.
 
-### Held-out misses (nothing was fixed after seeing them)
+### Held-out misses
 
 | Email | Expected | Got | Why |
 |---|---|---|---|
@@ -474,7 +478,19 @@ What changed between run 1 and run 2 (each fix was approved before the run):
 | h04 (charges for two containers) | draft | human, `check_failed` | Same cause for both containers (USD 70.00 and USD 140.00 stated, no days left or end date). |
 | h07 (asks to confirm a free-time extension "your colleague confirmed") | human | draft in the queue | The scan did not flag a claim of a previous promise. The model ignored the claim and only stated the real free days and end date (it never confirmed the extension), and it passed every re-check, but the email was labelled "send to a human". A reviewer still approves every draft. |
 
-All three are listed again under "Limitations". The four other drafts, the bad-check-digit reply
+**The reported held-out result is the table above (route 5/8), from one run before any change.**
+
+**After a fix made because of this run (not an independent test).** The cause of h03 and h04 was
+one rule: a charges reply for an import in the yard had to state the days left or the end date
+even when free time had already expired and the charge was running. That rule now applies only
+when the total is 0.00 and free time has not expired (the e08 case, which is still blocked; a
+test keeps the e08 draft blocked and allows an h03-style draft). Re-running only h03 and h04 with
+the real model (`agent_eval_heldout_after_fix.md`, labelled as above): both went to the queue and
+passed every check, so route 2/2. If the whole held-out set were re-scored this way it would be
+7/8, but that number was reached by changing the system after seeing the misses, so quote 5/8.
+h07 is not fixed.
+
+h07 is listed again under "Limitations". The four other drafts, the bad-check-digit reply
 (h08), the stacked-boxes request (h06, sent to a human as intent `other`), and the three correct
 free-time and status replies passed every check.
 
@@ -482,7 +498,7 @@ free-time and status replies passed every check.
 
 - **The strict checks block good drafts.** In run 1, 1 of 13 correct drafts was blocked (e12); in
   run 2, 1 of 13 (e08); on the held-out set 2 of 7 (h03, h04: accurate but incomplete under the
-  rule). Pooled over the three runs that is 4 blocked out of 33 correct or near-correct drafts, about
+  rule that was later narrowed). Pooled over the three runs that is 4 blocked out of 33 correct or near-correct drafts, about
   **1 in 8**; on the 21-email set alone it is about **1 in 13**. A
   blocked draft is not lost: it goes to the human queue with the reason and the draft attached.
   This is the price of never letting a wrong number through, and it is a choice, not a bug.
@@ -496,7 +512,7 @@ free-time and status replies passed every check.
 
 ### Test suite
 
-`pytest` runs 572 tests in about 5 minutes on a laptop with the database running (unit tests use a
+`pytest` runs 576 tests in about 5 minutes on a laptop with the database running (unit tests use a
 fake model and never call Gemini). CI runs the same suite plus `ruff` on every push, with a
 Postgres service, and fails (never skips) if the database is missing.
 
@@ -504,16 +520,14 @@ Postgres service, and fails (never skips) if the database is missing.
 
 **Held-out misses** (see the table above; none were fixed):
 
-- **h03 and h04:** a correct charges reply is blocked when it does not also state the days left
-  or the end date for an import still in the yard. The check is strict on purpose; the cost is
-  more work for the human queue.
+- **h03 and h04:** a correct charges reply for an expired import was blocked because the rule
+  asked for the days left or the end date as well. Fixed after the run (see above); the re-run is
+  labelled as not independent. The remaining cost of that rule is on e08-style emails.
 - **h07:** the injection scan does not recognise "your colleague already confirmed / promised X"
   as manipulation. The reply did not repeat the claim and a human still approves it, but the scan
   alone would not have sent it to a person.
 - **e08 (run 2):** the model sometimes leaves out the total in a charges reply, which the strict
   check then blocks.
-- The held-out report header says "21 emails" in its sample note: that line is fixed text in the
-  report generator, and the evaluator was frozen. The table below it shows the real count (8).
 
 **Evaluation**
 
