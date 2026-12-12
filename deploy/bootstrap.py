@@ -11,7 +11,9 @@ Safe to run again: it never touches a database that already has data.
 
 import time
 
+import httpx
 import psycopg
+from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import ONNXMiniLM_L6_V2
 
 from agent import rag
 from core import db
@@ -35,6 +37,26 @@ def wait_for_db(seconds: int = 90) -> psycopg.Connection:
             time.sleep(2)
 
 
+def fetch_embedding_model() -> None:
+    """Download the small ONNX embedding model with a patient timeout.
+
+    Chroma downloads it itself on first use, but with a 5 second read timeout that fails on a slow
+    link. If the archive is already in place Chroma skips its own download (it checks the SHA256).
+    """
+    model = ONNXMiniLM_L6_V2
+    archive = model.DOWNLOAD_PATH / model.ARCHIVE_FILENAME
+    if (model.DOWNLOAD_PATH / model.EXTRACTED_FOLDER_NAME / "model.onnx").exists():
+        return
+    model.DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
+    print("bootstrap: downloading the embedding model (about 80 MB, once)")
+    with httpx.stream("GET", model.MODEL_DOWNLOAD_URL, timeout=httpx.Timeout(120.0),
+                      follow_redirects=True) as response:
+        response.raise_for_status()
+        with open(archive, "wb") as out:
+            for chunk in response.iter_bytes(65536):
+                out.write(chunk)
+
+
 def main() -> None:
     with wait_for_db() as conn:
         db.init_schema(conn)
@@ -56,6 +78,7 @@ def main() -> None:
     if not rag.STORE_DIR.exists() or not any(rag.STORE_DIR.iterdir()):
         for attempt in range(1, 6):  # the first run downloads the small embedding model
             try:
+                fetch_embedding_model()
                 print(f"bootstrap: indexed {rag.build_store()} rule chunks")
                 break
             except Exception as exc:  # network trouble: wait and try again
