@@ -9,9 +9,11 @@ import streamlit as st  # noqa: E402
 
 st.set_page_config(page_title="Container Control Tower", layout="wide")
 pages = [
-    st.Page("views/issues.py", title="Issues", default=True),
+    st.Page("views/overview.py", title="Overview", default=True),
+    st.Page("views/issues.py", title="Issues"),
     st.Page("views/risk.py", title="Risk"),
     st.Page("views/approvals.py", title="Approvals"),
 ]
+st.sidebar.title("Container Control Tower")
 st.sidebar.caption("Sample data and a sample free-time policy. Nothing is ever sent.")
 st.navigation(pages).run()

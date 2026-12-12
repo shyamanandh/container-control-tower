@@ -58,30 +58,66 @@ def size_in_words(n_bytes: int) -> str:
     return f"{n_bytes / 1_048_576:g} MB" if n_bytes >= 1_048_576 else f"{n_bytes // 1024} KB"
 
 
-def as_of_banner(data_as_of) -> None:
-    if data_as_of:
-        st.caption(f"Data as of {nice_time(data_as_of)}, demo snapshot")
-    else:
-        st.caption("Data as of: no data loaded yet, demo snapshot")
+def plural(n: int, word: str) -> str:
+    """'1 free day', '2 free days'. The word is the singular form; an 's' is added unless n is 1."""
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+# The ONLY place HTML is allowed: one fixed style block with no data in it (a test checks that
+# every unsafe_allow_html call in ui/ is a plain string literal).
+def inject_css() -> None:
+    st.markdown(
+        "<style>"
+        ".block-container {padding-top: 2.2rem; max-width: 1400px;}"
+        "div[data-testid='stMetric'] {background: #F1F5F9; border-radius: 8px; "
+        "padding: 14px 18px;}"
+        "div.stButton > button, div[data-testid='stFormSubmitButton'] > button "
+        "{min-height: 3rem; font-size: 1.05rem; font-weight: 600;}"
+        "section[data-testid='stSidebar'] {border-right: 1px solid #E2E8F0;}"
+        "</style>",
+        unsafe_allow_html=True)
+
+
+def header(title: str, intro: str | None = None) -> None:
+    inject_css()
+    st.title(title)
+    if intro:
+        st.caption(intro)
+
+
+def footer(data_as_of) -> None:
+    """The line at the bottom of every page."""
+    when = nice_time(data_as_of) if data_as_of else "no data loaded yet"
+    st.divider()
+    st.caption("Synthetic data. Sample policy. Nothing is ever sent. "
+               f"Data as of {when}, demo snapshot.")
+
+
+STATUS_COLOURS = {"needs_human": "red", "pending": "orange", "processing": "blue",
+                  "approved": "green", "edited": "green", "rejected": "gray"}
+STATUS_WORDS = {"needs_human": "needs a person", "pending": "waiting for review",
+                "processing": "processing", "approved": "approved", "edited": "edited",
+                "rejected": "rejected"}
+
+
+def status_badge(status: str) -> None:
+    st.badge(STATUS_WORDS.get(status, status), color=STATUS_COLOURS.get(status, "gray"))
 
 
 def wait_for_run(client, draft_id: int) -> dict:
-    """Poll one draft until it is no longer 'processing' (or we give up waiting)."""
+    """Poll one draft until it is no longer 'processing' (or we give up waiting).
+
+    Shows a spinner while it waits and nothing afterwards: the page shows the result once.
+    """
     started = time.monotonic()
-    with st.status(f"The agent is working on draft #{draft_id} (this can take up to a minute)...",
-                   expanded=True) as box:
+    with st.spinner(f"The agent is working on draft #{draft_id} (this can take up to a minute)..."):
         while True:
             detail, problem = try_call(client.approval, draft_id)
             if problem:
-                box.update(label=problem, state="error")
-                return {"status": "unknown", "id": draft_id}
+                return {"status": "unknown", "id": draft_id, "problem": problem}
             if detail["status"] != "processing":
-                box.update(label=f"Draft #{draft_id} is ready ({detail['status']}).",
-                           state="complete", expanded=False)
                 return detail
             if time.monotonic() - started > POLL_LIMIT_SECONDS:
-                box.update(label="Still working. Open the Processing tab and refresh later.",
-                           state="running")
                 return detail
             time.sleep(POLL_SECONDS)
 

@@ -80,7 +80,9 @@ tests that do not) and `.venv\Scripts\ruff check .`. Unit tests never call Gemin
 
 ### Five-step demo
 
-1. Start the stack (Route A) and open http://127.0.0.1:8501.
+1. Start the stack (Route A) and open http://127.0.0.1:8501. The **Overview** page shows four
+   numbers (issues found, imports in the yard, drafts waiting, cases that need a person) and the
+   five steps a case goes through.
 2. **Issues:** see the planted data errors the rules found. Filter by rule `R5`, open a row to see
    the file it came from.
 3. **Risk:** see imports still in the yard with their risk band and plain-language reasons. Copy
@@ -512,7 +514,7 @@ free-time and status replies passed every check.
 
 ### Test suite
 
-`pytest` runs 576 tests in about 5 minutes on a laptop with the database running (unit tests use a
+`pytest` runs 594 tests in about 5 minutes on a laptop with the database running (unit tests use a
 fake model and never call Gemini). CI runs the same suite plus `ruff` on every push, with a
 Postgres service, and fails (never skips) if the database is missing.
 

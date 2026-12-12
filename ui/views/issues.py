@@ -5,18 +5,32 @@ import streamlit as st
 
 from ui import common
 
+RULE_MEANING = {
+    "R1": "Container number is not valid (wrong shape or wrong check digit).",
+    "R2": "Weight is missing or outside the allowed range.",
+    "R3": "Size/type code is not a valid ISO code.",
+    "R4": "The same container appears twice in one message.",
+    "R5": "Export container is on the load list but has no gate-in.",
+    "R7": "Export container was gated in but not loaded after the vessel left.",
+    "PARSE": "The file could not be read, so none of its rows were loaded.",
+}
+SEVERITY_STYLE = {"error": "background-color: #FDE2E1; color: #9B1C1C; font-weight: 600",
+                  "warning": "background-color: #FEF3C7; color: #92400E; font-weight: 600"}
+
 client = common.get_client()
-st.title("Issues")
+common.header("Issues", "Data errors the rules found in the loaded EDI files.")
 
 top = common.call(client.issues, limit=1)  # whole-table counts (they ignore the filters)
-common.as_of_banner(top["data_as_of"])
 counts = top["counts"]
 a, b, c = st.columns(3)
 a.metric("Issues", counts["total"])
 b.metric("Errors", counts["errors"])
 c.metric("Warnings", counts["warnings"])  # a real count of severity = 'warning'
+
 if counts["by_rule"]:
-    st.text("By rule: " + ", ".join(f"{k} {v}" for k, v in sorted(counts["by_rule"].items())))
+    st.subheader("Issues by rule")
+    by_rule = pd.DataFrame({"Issues": counts["by_rule"]}).sort_index()
+    st.bar_chart(by_rule, color="#0B6E99", horizontal=False)
 
 st.subheader("Upload EDI files")
 limits = common.call(client.meta)
@@ -26,7 +40,7 @@ st.text(f"Each file can be at most {common.size_in_words(limits['max_upload_byte
 with st.form("upload_form", clear_on_submit=False):
     files = st.file_uploader("EDI files (.edi)", type=["edi"], accept_multiple_files=True)
     replace = st.checkbox("Replace files that are already loaded under the same name")
-    go = st.form_submit_button("Upload")
+    go = st.form_submit_button("Upload", type="primary")
 if go:
     if not files:
         st.warning("Choose at least one .edi file first.")
@@ -49,11 +63,26 @@ result = common.call(
     container=container.strip() or None, source_file=source.strip() or None,
     limit=size, offset=(int(page) - 1) * size)
 pages_total = max(1, -(-result["matching"] // size))
-st.text(f"{result['matching']} matching issue(s). Page {int(page)} of {pages_total}.")
+st.text(f"{common.plural(result['matching'], 'matching issue')}. "
+        f"Page {int(page)} of {pages_total}. Click a row to see its details.")
 if result["items"]:
     frame = pd.DataFrame(result["items"]).rename(columns={
         "id": "ID", "rule_id": "Rule", "severity": "Severity", "container_no": "Container",
         "message": "Message", "source_file": "File"})
-    st.dataframe(frame, hide_index=True, width="stretch")
+    styled = frame.style.map(lambda v: SEVERITY_STYLE.get(v, ""), subset=["Severity"])
+    picked = st.dataframe(styled, hide_index=True, width="stretch", key="issues_table",
+                          on_select="rerun", selection_mode="single-row")
+    rows = picked.selection.rows if picked is not None else []
+    if rows and rows[0] < len(frame):
+        issue = result["items"][rows[0]]
+        with st.container(border=True):
+            st.subheader(f"Issue #{issue['id']}")
+            st.badge(issue["severity"], color="red" if issue["severity"] == "error" else "orange")
+            st.text(f"Rule {issue['rule_id']}: "
+                    f"{RULE_MEANING.get(issue['rule_id'], 'no description')}")
+            st.text(f"Container: {issue['container_no'] or '-'}")
+            st.text(f"File: {issue['source_file'] or '-'}")
+            st.text(f"Message: {issue['message']}")
 else:
     st.info("No issues match.")
+common.footer(top["data_as_of"])

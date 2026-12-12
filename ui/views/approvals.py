@@ -10,7 +10,7 @@ import streamlit as st
 from ui import common
 
 client = common.get_client()
-st.title("Approvals")
+common.header("Approvals", "Review what the agent wrote. A person decides; nothing is ever sent.")
 
 if "flash" in st.session_state:
     kind, text = st.session_state.pop("flash")
@@ -21,8 +21,8 @@ st.subheader("Try a customer email")
 st.text("The agent reads it, looks up the facts and writes a draft for a person to review. "
         "Nothing is sent. A run usually takes under a minute.")
 with st.form("email_form"):
-    email = st.text_area("Customer email (plain text)", height=140, max_chars=5000)
-    run = st.form_submit_button("Run agent")
+    email = st.text_area("Customer email (plain text)", height=110, max_chars=5000)
+    run = st.form_submit_button("Run agent", type="primary")
 if run:
     if not email.strip():
         st.warning("Type or paste an email first.")
@@ -34,19 +34,16 @@ if run:
             detail = common.wait_for_run(client, started["id"])
             if detail["status"] in ("processing", "unknown"):
                 st.session_state["flash"] = ("err", f"Draft #{started['id']} is not finished yet. "
-                                                   "Check the Processing tab and refresh.")
+                                                   "Choose Processing in the list and refresh.")
             else:
                 st.session_state["flash"] = ("ok", f"Draft #{started['id']} is ready: "
                                                    f"{detail['status']}.")
             st.rerun()
 
 # ----------------------------------------------------------------------------- the queue
-head, refresh = st.columns([6, 1])
-if refresh.button("Refresh"):
-    st.rerun()
-tabs = {"Needs human": ["needs_human"], "Pending": ["pending"], "Processing": ["processing"],
-        "Decided": ["approved", "edited", "rejected"]}
-lists = {}
+tabs = {"Needs a person": ["needs_human"], "Waiting for review": ["pending"],
+        "Processing": ["processing"], "Decided": ["approved", "edited", "rejected"]}
+lists, meta_time = {}, None
 for title, statuses in tabs.items():
     items = []
     for status in statuses:
@@ -54,12 +51,11 @@ for title, statuses in tabs.items():
         items += res["items"]
         meta_time = res["data_as_of"]
     lists[title] = sorted(items, key=lambda i: i["id"], reverse=True)
-common.as_of_banner(meta_time)
 
 
 def label(item) -> str:
     boxes = ", ".join(item["container_nos"]) or "no container"
-    return f"#{item['id']} | {item['trigger']} | {boxes} | {item['status']}"
+    return f"#{item['id']} | {item['trigger'].replace('_', ' ')} | {boxes}"
 
 
 def num2(value) -> str:
@@ -113,7 +109,7 @@ def show_evidence(detail) -> None:
             st.text("No timeline was stored for this item.")
         for no, tl in timelines.items():
             show_timeline(no, tl)
-    with st.expander("Checks and agent notes"):
+    with st.expander("Checks"):
         steps = review.get("path_steps") or []
         if steps:
             st.text("Steps: " + " > ".join(
@@ -147,33 +143,36 @@ def decide(detail, decision, note, edited=None) -> None:
 
 def show_detail(item_id: int) -> None:
     detail = common.call(client.approval, item_id)
-    st.divider()
-    st.subheader(f"Draft #{detail['id']}: {detail['status']}")
-    if detail["route_reason_text"] and detail["status"] in ("needs_human", "pending"):
+    status = detail["status"]
+    st.subheader(f"Draft #{detail['id']}")
+    common.status_badge(status)
+    if detail["route_reason_text"] and status in ("needs_human", "pending"):
         why = detail["route_reason_text"]
         extra = (detail.get("review") or {}).get("halt_detail")
         if extra:
             why += f" Details: {extra[0].upper() + extra[1:]}."
         st.error(f"Why it needs a person: {why}"
-                 + (" A person must answer this one." if detail["status"] == "needs_human" else ""))
+                 + (" A person must answer this one." if status == "needs_human" else ""))
     elif detail["route_reason_text"]:
         st.text(f"Reason: {detail['route_reason_text']}")
     st.text(f"Created {common.nice_time(detail['created_at'])} | trigger: {detail['trigger']} | "
             f"intent: {detail['intent'] or '-'} | confidence: {conf_text(detail)} | "
             f"containers: {', '.join(detail['container_nos']) or '-'}")
-    if detail["email_text"]:
-        st.text("Customer email (plain text):")
-        st.text(detail["email_text"])
-    st.text("Draft reply:")
-    if detail["blocked_draft"]:
-        st.error("This draft was BLOCKED by a safety check. It is shown for review only.")
-    if detail["draft_text"]:
-        st.text(detail["draft_text"])
-    else:
-        st.warning("No draft was written. A person must write the reply or reject this item.")
+
+    left, right = st.columns(2)
+    with left.container(border=True):
+        st.markdown("**Customer email** (plain text)")
+        st.text(detail["email_text"] or "(no email: this was a risk alert)")
+    with right.container(border=True):
+        st.markdown("**Draft reply**")
+        if detail["blocked_draft"]:
+            st.error("This draft was BLOCKED by a safety check. It is shown for review only.")
+        if detail["draft_text"]:
+            st.text(detail["draft_text"])
+        else:
+            st.warning("No draft was written. A person must write the reply or reject this item.")
     show_evidence(detail)
 
-    status = detail["status"]
     if status in ("approved", "edited", "rejected"):
         st.text(f"Decided {common.nice_time(detail['decided_at'])}. Note: "
                 f"{detail['reviewer_note'] or '-'}")
@@ -185,26 +184,41 @@ def show_detail(item_id: int) -> None:
         st.info("Still processing. Press Refresh in a moment.")
         return
     key = f"{detail['id']}"
-    note = st.text_input("Reviewer note", key=f"note_{key}", max_chars=1000)
-    start = "" if detail["blocked_draft"] else detail["draft_text"]
-    edited = st.text_area("Edited reply (for Edit)", value=start, key=f"edit_{key}",
-                          height=160, max_chars=5000)
-    a, e, r = st.columns(3)
-    if status == "pending" and a.button("Approve", key=f"approve_{key}"):
-        decide(detail, "approve", note)
-    if e.button("Edit and approve", key=f"edit_btn_{key}"):
-        decide(detail, "edit", note, edited)
-    if r.button("Reject", key=f"reject_{key}"):
-        decide(detail, "reject", note)
+    with st.container(border=True):
+        st.subheader("Your decision")
+        note = st.text_input("Reviewer note", key=f"note_{key}", max_chars=1000)
+        start = "" if detail["blocked_draft"] else detail["draft_text"]
+        edited = st.text_area("Edited reply (for Edit)", value=start, key=f"edit_{key}",
+                              height=160, max_chars=5000)
+        a, e, r = st.columns(3)
+        if status == "pending" and a.button("Approve", key=f"approve_{key}", type="primary",
+                                            icon=":material/check:", width="stretch"):
+            decide(detail, "approve", note)
+        if e.button("Edit and approve", key=f"edit_btn_{key}", icon=":material/edit:",
+                    width="stretch"):
+            decide(detail, "edit", note, edited)
+        if r.button("Reject", key=f"reject_{key}", icon=":material/close:", width="stretch"):
+            decide(detail, "reject", note)
 
 
-for tab, (title, items) in zip(st.tabs([f"{t} ({len(lists[t])})" for t in tabs]),
-                               lists.items(), strict=True):
-    with tab:
-        if not items:
-            st.info(f"Nothing in {title}.")
-            continue
-        chosen = st.selectbox(f"{title}: choose an item", items, format_func=label,
-                              key=f"pick_{title}")
-        st.text(chosen["email_preview"] or "(no email: this was a risk alert)")
+list_col, detail_col = st.columns([1, 2.4], gap="large")
+with list_col:
+    head_l, refresh = st.columns([3, 2])
+    head_l.subheader("Queue")
+    if refresh.button("Refresh", icon=":material/refresh:"):
+        st.rerun()
+    view = st.radio("Show", list(tabs), key="queue_view",
+                    format_func=lambda t: f"{t} ({len(lists[t])})")
+    items = lists[view]
+    chosen = None
+    if items:
+        chosen = st.radio(f"{view}: choose an item", items, format_func=label,
+                          key=f"pick_{view}")
+    else:
+        st.info(f"Nothing in {view}.")
+with detail_col:
+    if chosen is not None:
         show_detail(chosen["id"])
+    else:
+        st.info("Choose an item on the left to see it here.")
+common.footer(meta_time)

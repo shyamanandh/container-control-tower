@@ -59,7 +59,11 @@ class FakeClient:
 
     def meta(self):
         self._check("meta")
-        return {"max_upload_bytes": 1048576, "max_upload_files": 20}
+        return {"data_as_of": ASOF, "files": 379, "containers": 4222, "issues_total": 7,
+                "issues_errors": 4, "issues_warnings": 1, "risk_scores": 50,
+                "drafts_by_status": {"pending": 3, "needs_human": 2, "approved": 1},
+                "model_version": "risk_v1", "max_upload_bytes": 1048576,
+                "max_upload_files": 20, "llm_configured": True}
 
     def issues(self, **p):
         self._check("issues", p)
@@ -322,12 +326,54 @@ def queue():
     ])
 
 
-def test_approvals_has_the_four_tabs_with_counts():
+def open_view(client, view=None):
+    """Run the approvals page and, if asked, switch the queue list to one of its four views."""
+    at = run("approvals.py", client)
+    if view:
+        at.radio(key="queue_view").set_value(view).run()
+    return at
+
+
+def test_approvals_has_the_four_queue_views_with_counts_and_the_footer():
     at = run("approvals.py", queue())
     assert not at.exception
-    assert [t.label for t in at.tabs] == [
-        "Needs human (1)", "Pending (1)", "Processing (1)", "Decided (1)"]
-    assert "Data as of 2026-03-26 17:29, demo snapshot" in all_text(at)
+    assert at.radio(key="queue_view").options == [
+        "Needs a person (1)", "Waiting for review (1)", "Processing (1)", "Decided (1)"]
+    assert ("Synthetic data. Sample policy. Nothing is ever sent. "
+            "Data as of 2026-03-26 17:29, demo snapshot.") in all_text(at)
+
+
+def kinds(column):
+    return [type(x).__name__ for x in column.children.values()]
+
+
+def test_the_list_is_on_the_left_and_the_detail_on_the_right():
+    at = run("approvals.py", queue())
+    left = next(c for c in at.columns if "Radio" in kinds(c))
+    right = next(c for c in at.columns if "Expander" in kinds(c))
+    assert left is not right
+    assert [r.key for r in at.radio] == ["queue_view", "pick_Needs a person"]
+    assert list(at.columns).index(left) < list(at.columns).index(right)
+
+
+def test_the_customer_email_sits_beside_the_draft_then_the_evidence_panels():
+    at = open_view(queue(), "Waiting for review")
+    assert [e.label for e in at.expander] == [
+        "Timeline", "Checks", "Technical details", "Reviewer only: risk score and reasons"]
+    mail, reply = EMAIL, "Dear customer, your container is in the yard."
+    def innermost(line):  # the smallest column that holds this text
+        return min((c for c in at.columns if line in [x.value for x in c.text]),
+                   key=lambda c: len(c.text))
+
+    email_col, draft_col = innermost(mail), innermost(reply)
+    assert email_col is not draft_col  # beside each other, not one under the other
+
+
+def test_status_badges_show_the_state_in_words():
+    at = run("approvals.py", queue())
+    assert ":red-badge[needs a person]" in [m.value for m in at.markdown]
+    at = open_view(queue(), "Decided")
+    assert ":green-badge[approved]" in [m.value for m in at.markdown]
 
 
 def test_needs_human_item_shows_reason_email_and_evidence_without_a_draft():
@@ -345,7 +391,7 @@ def test_needs_human_item_shows_reason_email_and_evidence_without_a_draft():
 
 def test_the_timeline_is_a_small_table_and_an_events_table():
     at = run("approvals.py", queue())
-    tables = [t.value for t in at.tabs[0].table]
+    tables = [t.value for t in at.table]
     assert list(tables[0].reset_index().columns) == [
         "State", "Direction", "Start", "End", "Ongoing"]
     assert tables[0].reset_index().iloc[0].tolist() == [
@@ -355,25 +401,34 @@ def test_the_timeline_is_a_small_table_and_an_events_table():
 
 def test_confidence_falls_back_to_the_stored_intent_confidence_then_not_set():
     at = run("approvals.py", queue())
-    needs = [t.value for t in at.tabs[0].text]
+    needs = [t.value for t in at.text]
     assert any("confidence: 0.98 (intent)" in t for t in needs)
     assert "Intent confidence: 0.98 (intent)" in needs
     blank = detail(1, "needs_human", confidence=None)
     blank["review"]["intent_confidence"] = None
     at = run("approvals.py", FakeClient([blank]))
-    assert any("confidence: not set" in t.value for t in at.tabs[0].text)
+    assert any("confidence: not set" in t.value for t in at.text)
 
 
 def test_steps_that_did_nothing_are_labelled_skipped():
     at = run("approvals.py", queue())
-    line = next(t.value for t in at.tabs[0].text if t.value.startswith("Steps:"))
+    line = next(t.value for t in at.text if t.value.startswith("Steps:"))
     assert line == "Steps: extract > classify > draft (skipped) > self_check (skipped)"
 
 
 def test_the_reviewer_only_numbers_are_rounded_to_two_decimals():
-    at = run("approvals.py", queue())
-    line = next(t.value for t in at.tabs[1].text if "score" in t.value and "usual rate" in t.value)
+    at = open_view(queue(), "Waiting for review")
+    line = next(t.value for t in at.text if "score" in t.value and "usual rate" in t.value)
     assert "score 0.61 (usual rate 0.38)" in line
+
+
+def test_no_risk_score_is_shown_outside_the_reviewer_only_panel():
+    at = open_view(queue(), "Waiting for review")
+    outside = [t.value for t in at.text if "score" in t.value]
+    inside = [t.value for e in at.expander if e.label.startswith("Reviewer only")
+              for t in e.text]
+    assert outside == inside  # the only lines mentioning a score are inside that panel
+    assert "0.61" not in "\n".join(t.value for t in at.text if t.value not in inside)
 
 
 def test_the_test_email_box_says_under_a_minute():
@@ -407,10 +462,9 @@ def test_customer_email_is_never_rendered_as_markdown_or_html():
 
 def test_approve_edit_and_reject_call_the_api_with_the_note():
     client = queue()
-    at = run("approvals.py", client)
-    pending_tab = at.tabs[1]
-    pending_tab.text_input[0].set_value("looks right")
-    next(b for b in pending_tab.button if b.label == "Approve").click()
+    at = open_view(client, "Waiting for review")
+    at.text_input(key="note_2").set_value("looks right")
+    at.button(key="approve_2").click()
     at.run()
     assert ("decide", 2, "approve", "looks right", None) in client.calls
     assert any("Draft #2 is now approved" in s.value for s in at.success)
@@ -418,34 +472,43 @@ def test_approve_edit_and_reject_call_the_api_with_the_note():
 
 def test_edit_sends_the_edited_text_and_reject_works_on_needs_human():
     client = queue()
-    at = run("approvals.py", client)
-    at.tabs[1].text_area[0].set_value("My own wording.")
-    next(b for b in at.tabs[1].button if b.label == "Edit and approve").click()
+    at = open_view(client, "Waiting for review")
+    at.text_area(key="edit_2").set_value("My own wording.")
+    at.button(key="edit_btn_2").click()
     at.run()
     assert ("decide", 2, "edit", "", "My own wording.") in client.calls
     at = run("approvals.py", client)
-    next(b for b in at.tabs[0].button if b.label == "Reject").click()
+    at.button(key="reject_1").click()
     at.run()
     assert any(c[:3] == ("decide", 1, "reject") for c in client.calls)
 
 
+def test_the_decision_buttons_are_large_and_labelled():
+    at = open_view(queue(), "Waiting for review")
+    buttons = {b.key: b for b in at.button if b.key and b.key.endswith("_2")}
+    assert [buttons[k].label for k in ("approve_2", "edit_btn_2", "reject_2")] == [
+        "Approve", "Edit and approve", "Reject"]
+    assert buttons["approve_2"].proto.type == "primary"
+    assert all(b.proto.icon for b in buttons.values())
+
+
 def test_a_needs_human_item_has_no_approve_button():
     at = run("approvals.py", queue())
-    assert "Approve" not in [b.label for b in at.tabs[0].button]
+    assert "Approve" not in [b.label for b in at.button]
 
 
 def test_a_failed_decision_is_shown_in_red_with_the_api_message():
     client = queue()
-    at = run("approvals.py", client)
+    at = open_view(client, "Waiting for review")
     client.next_error = ApiError(409, "draft 2 is already approved")
-    next(b for b in at.tabs[1].button if b.label == "Approve").click()
+    at.button(key="approve_2").click()
     at.run()
     assert any("draft 2 is already approved" in e.value for e in at.error)
 
 
 def test_decided_items_show_the_final_text():
-    at = run("approvals.py", queue())
-    assert "Dear customer." in [t.value for t in at.tabs[3].text]
+    at = open_view(queue(), "Decided")
+    assert "Dear customer." in [t.value for t in at.text]
 
 
 def test_test_email_box_submits_and_polls():
@@ -470,3 +533,139 @@ def test_an_empty_test_email_is_not_sent():
 def test_approvals_says_when_the_api_is_not_reachable():
     at = run("approvals.py", FakeClient(unreachable=True))
     assert any("API not reachable" in e.value for e in at.error)
+
+
+# ------------------------------------------------------------------ look and layout (UI polish)
+ALL_PAGES = ("overview.py", "issues.py", "risk.py", "approvals.py")
+FOOTER = ("Synthetic data. Sample policy. Nothing is ever sent. "
+          "Data as of 2026-03-26 17:29, demo snapshot.")
+
+
+def test_every_page_ends_with_the_same_footer_and_has_no_live_badge_or_accuracy_number():
+    for page in ALL_PAGES:
+        at = run(page, queue() if page == "approvals.py" else FakeClient())
+        assert not at.exception, page
+        assert FOOTER in all_text(at), page
+        text = all_text(at).lower()
+        assert "live" not in text and "accuracy" not in text and "roc" not in text, page
+
+
+def test_the_overview_page_has_four_cards_and_a_five_step_strip():
+    at = run("overview.py", FakeClient())
+    assert not at.exception
+    assert [(m.label, m.value) for m in at.metric] == [
+        ("Issues found", "7"), ("Imports still in the yard", "50"),
+        ("Drafts waiting for review", "3"), ("Cases that need a person", "2")]
+    strip = [m.value for m in at.markdown if m.value.startswith("**") and m.value[2].isdigit()]
+    assert [t[2] for t in strip] == ["1", "2", "3", "4", "5"]
+    assert "4 errors, 1 warning" in all_text(at)  # "1 warning", not "1 warning(s)"
+
+
+def test_the_overview_warns_when_the_language_model_is_not_configured():
+    client = FakeClient()
+    original = client.meta
+    client.meta = lambda: {**original(), "llm_configured": False}
+    at = run("overview.py", client)
+    assert any("not configured" in w.value for w in at.warning)
+
+
+def test_the_overview_says_when_the_api_is_not_reachable():
+    at = run("overview.py", FakeClient(unreachable=True))
+    assert any("API not reachable" in e.value for e in at.error)
+
+
+def test_overview_is_the_first_page_in_the_menu():
+    source = (ROOT / "ui" / "app.py").read_text("utf-8")
+    assert source.index("views/overview.py") < source.index("views/issues.py")
+    assert 'default=True' in source.split("views/issues.py")[0]
+    assert 'st.sidebar.title("Container Control Tower")' in source
+    assert 'layout="wide"' in source
+
+
+def test_the_theme_is_set_in_the_config():
+    import tomllib
+
+    cfg = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text("utf-8"))
+    assert {"primaryColor", "backgroundColor", "secondaryBackgroundColor", "textColor",
+            "font"} <= set(cfg["theme"])
+
+
+def test_the_issues_page_has_a_chart_by_rule_coloured_severity_and_a_detail_panel():
+    at = run("issues.py", FakeClient())
+    assert len(at.get("vega_lite_chart")) == 1  # issues by rule
+    assert any(s.value == "Issues by rule" for s in at.subheader)
+    shown = at.dataframe[0].value  # the table comes back with its colours applied
+    assert list(shown.columns)[:3] == ["ID", "Rule", "Severity"]
+    assert not any(s.value.startswith("Issue #") for s in at.subheader)  # nothing picked yet
+    at.session_state["issues_table"] = {"selection": {"rows": [0], "columns": []}}
+    at.run()
+    assert any(s.value == "Issue #1" for s in at.subheader)
+    lines = [t.value for t in at.text]
+    assert "Rule R3: Size/type code is not a valid ISO code." in lines
+    assert "Message: bad <b>type</b>" in lines  # plain text, tags and all
+    assert "bad <b>type</b>" not in [m.value for m in at.markdown]
+
+
+def test_the_issues_page_keeps_filters_paging_and_the_upload_note():
+    at = run("issues.py", FakeClient())
+    assert [s.label for s in at.selectbox] == ["Severity", "Rows per page"]
+    assert at.number_input(key="issues_page").value == 1
+    assert any("at most 1 MB" in t.value for t in at.text)
+    assert any(t.value.startswith("1 matching issue. Page 1 of 1.") for t in at.text)
+
+
+def test_the_risk_page_has_a_band_chart_a_coloured_band_column_and_the_alert_heading():
+    at = run("risk.py", FakeClient())
+    assert len(at.get("vega_lite_chart")) == 1
+    heads = [s.value for s in at.subheader]
+    assert heads == ["Containers by band", "Containers", "Draft a risk alert"]
+    styler_html = at.table[0].value  # the table keeps its band shading
+    assert "Band" in list(styler_html.reset_index().columns)
+    text = "\n".join(str(v) for v in at.main)
+    assert "0.61" not in text  # no risk score outside the reviewer-only section
+
+
+def test_the_draft_alert_result_is_shown_once():
+    at = run("risk.py", FakeClient())
+    at.button[0].click().run()
+    shown = [x.value for x in at.success] + [x.value for x in at.info] + [
+        s.label for s in at.get("status")]
+    assert sum("Draft #8" in v for v in shown) == 1
+    assert not at.get("status")  # no second progress box with the same news
+
+
+def test_counts_use_singular_and_plural_wording():
+    assert common.plural(1, "free day") == "1 free day"
+    assert common.plural(2, "free day") == "2 free days"
+    assert common.plural(0, "container") == "0 containers"
+    at = run("risk.py", FakeClient())
+    assert "2 containers still within free time" in all_text(at)
+
+
+def test_unsafe_allow_html_is_only_ever_given_a_fixed_string():
+    """A call may only pass a plain string literal: no f-string, no variable, no data."""
+    calls = 0
+    for f in (ROOT / "ui").rglob("*.py"):
+        for node in ast.walk(ast.parse(f.read_text("utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            flag = [k for k in node.keywords if k.arg == "unsafe_allow_html"]
+            if not flag:
+                continue
+            calls += 1
+            first = node.args[0] if node.args else None
+            assert isinstance(first, ast.Constant) and isinstance(first.value, str), (
+                f"{f.name}:{node.lineno}: unsafe_allow_html needs a fixed string literal")
+            assert isinstance(flag[0].value, ast.Constant) and flag[0].value.value is True
+    assert calls == 1  # the single style block in ui/common.py
+    # and no other way of switching HTML on or of writing raw HTML
+    for f in (ROOT / "ui").rglob("*.py"):
+        text = f.read_text("utf-8")
+        assert "unsafe_allow_javascript" not in text and "components.html" not in text
+        assert "st.html" not in text
+
+
+def test_the_fixed_style_block_carries_no_data():
+    at = run("overview.py", FakeClient())
+    style = [m.value for m in at.markdown if m.value.startswith("<style>")]
+    assert len(style) == 1 and "{" in style[0] and "MSKU" not in style[0]
