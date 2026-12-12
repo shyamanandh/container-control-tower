@@ -1,0 +1,156 @@
+{
+  "sets": {
+    "clean seed 42 (test vessels)": {
+      "rows": 355,
+      "positives": 124,
+      "base_rate": 0.3492957746478873,
+      "vessels": 10
+    },
+    "clean seed 7 (control)": {
+      "rows": 1484,
+      "positives": 528,
+      "base_rate": 0.3557951482479784,
+      "vessels": 42
+    },
+    "noisy seed 7": {
+      "rows": 1485,
+      "positives": 546,
+      "base_rate": 0.36767676767676766,
+      "vessels": 42
+    }
+  },
+  "results": {
+    "clean seed 42 (test vessels)": {
+      "majority": {
+        "roc_auc": 0.5,
+        "pr_auc": 0.3492957746478873,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "threshold": 0.5,
+        "n": 355,
+        "positives": 124
+      },
+      "logistic": {
+        "roc_auc": 0.5533270492947913,
+        "pr_auc": 0.36984383107127794,
+        "precision": 0.4072398190045249,
+        "recall": 0.7258064516129032,
+        "f1": 0.5217391304347826,
+        "threshold": 0.3699,
+        "n": 355,
+        "positives": 124
+      },
+      "xgboost": {
+        "roc_auc": 0.6190127077223851,
+        "pr_auc": 0.4696945629444984,
+        "precision": 0.3923076923076923,
+        "recall": 0.8225806451612904,
+        "f1": 0.53125,
+        "threshold": 0.3564000129699707,
+        "n": 355,
+        "positives": 124
+      },
+      "xgboost_no_customer_vessel": {
+        "roc_auc": 0.6034248010054462,
+        "pr_auc": 0.44630611296828615,
+        "precision": 0.3767605633802817,
+        "recall": 0.8629032258064516,
+        "f1": 0.5245098039215687,
+        "threshold": 0.32280001044273376,
+        "n": 355,
+        "positives": 124
+      }
+    },
+    "clean seed 7 (control)": {
+      "majority": {
+        "roc_auc": 0.5,
+        "pr_auc": 0.3557951482479784,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "threshold": 0.5,
+        "n": 1484,
+        "positives": 528
+      },
+      "logistic": {
+        "roc_auc": 0.5259832239761633,
+        "pr_auc": 0.3793855999773582,
+        "precision": 0.37365269461077844,
+        "recall": 0.5909090909090909,
+        "f1": 0.4578136463683052,
+        "threshold": 0.3699,
+        "n": 1484,
+        "positives": 528
+      },
+      "xgboost": {
+        "roc_auc": 0.5884178474071257,
+        "pr_auc": 0.4229445190984775,
+        "precision": 0.39299610894941633,
+        "recall": 0.7651515151515151,
+        "f1": 0.519280205655527,
+        "threshold": 0.3564000129699707,
+        "n": 1484,
+        "positives": 528
+      },
+      "xgboost_no_customer_vessel": {
+        "roc_auc": 0.6035525231393433,
+        "pr_auc": 0.46373349486703896,
+        "precision": 0.3808680248007086,
+        "recall": 0.8143939393939394,
+        "f1": 0.5190102595051298,
+        "threshold": 0.32280001044273376,
+        "n": 1484,
+        "positives": 528
+      }
+    },
+    "noisy seed 7": {
+      "majority": {
+        "roc_auc": 0.5,
+        "pr_auc": 0.36767676767676766,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "threshold": 0.5,
+        "n": 1485,
+        "positives": 546
+      },
+      "logistic": {
+        "roc_auc": 0.5234291799787008,
+        "pr_auc": 0.39106110126432014,
+        "precision": 0.38415366146458585,
+        "recall": 0.5860805860805861,
+        "f1": 0.46410442349528647,
+        "threshold": 0.3699,
+        "n": 1485,
+        "positives": 546
+      },
+      "xgboost": {
+        "roc_auc": 0.5882817040964006,
+        "pr_auc": 0.43445653034951504,
+        "precision": 0.4050387596899225,
+        "recall": 0.7655677655677655,
+        "f1": 0.5297845373891001,
+        "threshold": 0.3564000129699707,
+        "n": 1485,
+        "positives": 546
+      },
+      "xgboost_no_customer_vessel": {
+        "roc_auc": 0.6031580240845417,
+        "pr_auc": 0.47314052072743507,
+        "precision": 0.39345711759504864,
+        "recall": 0.815018315018315,
+        "f1": 0.5307096004770423,
+        "threshold": 0.32280001044273376,
+        "n": 1485,
+        "positives": 546
+      }
+    }
+  },
+  "thresholds": {
+    "majority": 0.5,
+    "logistic": 0.3699,
+    "xgboost": 0.3564000129699707,
+    "xgboost_no_customer_vessel": 0.32280001044273376
+  }
+}

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
+
+HALF_DAY = timedelta(hours=12)  # one discharge report per 12-hour window
 
 
 @dataclass
@@ -25,6 +27,11 @@ class SimConfig:
     n_r7_not_loaded: int = 10
     n_r7_absent: int = 10
     r5_max_share: float = 0.20  # R5 never takes more than this share of a working vessel's exports
+
+    # NOISY mode only (clean mode never reads these)
+    n_new_kind: int = 10  # planted cases of EACH new error type N1..N4 (no rule covers them)
+    n_truncated_files: int = 3  # files cut off in the middle
+    share_messy_files: float = 0.20  # share of the other files with messy formatting
 
 
 @dataclass
@@ -60,6 +67,9 @@ class Box:
     original_weight: int | None = None
     original_type: str | None = None
     duplicate_in_first_message: bool = False  # R4
+    time_shift_hours: int = 0  # N2: the gate-out row is stamped this many hours LATER
+    wrong_vessel_id: str | None = None  # N3: the load confirmation names another vessel
+    duplicate_next_message: bool = False  # N4: also reported in the next discharge message
     files: list[str] = field(default_factory=list)  # filenames this container appears in
 
 
@@ -70,6 +80,7 @@ class Row:
     box: Box
     event_time: datetime | None = None
     not_loaded: bool = False
+    vessel_id: str | None = None  # overrides box.vessel_id in the file (N3)
 
 
 @dataclass

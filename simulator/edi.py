@@ -71,7 +71,7 @@ def _row_segments(spec: MessageSpec, row: Row) -> list[Segment]:
     b = row.box
     segs = [
         Segment("EQD", "CN", b.container_no, [b.iso_type, "102", "5"], "", "5"),
-        Segment("RFF", ["VON", b.vessel_id]),  # voyage/vessel reference
+        Segment("RFF", ["VON", row.vessel_id or b.vessel_id]),  # voyage/vessel reference
     ]
     if spec.purpose in ("load_list", "discharge"):
         segs.append(Segment("NAD", "CN", [b.customer_id, "", "ZZ"], "", _clean(b.customer_name)))

@@ -16,7 +16,7 @@ life, so planted cases never trigger other rules by accident.
 from __future__ import annotations
 
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from core import iso6346
 from simulator.models import Box, SimConfig, Vessel
@@ -127,3 +127,62 @@ def assert_valid_clean_data(boxes: list[Box]) -> None:
             assert iso6346.is_valid(b.container_no), b.container_no
             assert iso6346.is_valid_type_code(b.iso_type), b.iso_type
             assert b.weight is not None
+
+
+# ----------------------------------------------------------------------------------------------
+# NOISY mode: error types that NO rule is written for. They must show up as misses in the
+# evaluation (an honest picture of what the rules cannot see), never be "caught by accident".
+#
+#   N1  import gate-out time is BEFORE its discharge time (impossible order)
+#   N2  gate-out row is stamped 2 days after the message that carries it (a time in the future)
+#   N3  the load confirmation names a different vessel than the load list did
+#   N4  the same container is reported in TWO discharge messages (R4 only looks inside one)
+# ----------------------------------------------------------------------------------------------
+NEW_KINDS = {
+    "N1": "gate_out_before_discharge",
+    "N2": "event_time_after_its_message",
+    "N3": "other_vessel_in_load_confirmation",
+    "N4": "discharged_in_two_messages",
+}
+
+
+def plant_new_errors(
+    boxes: list[Box],
+    vessels: dict[str, Vessel],
+    cfg: SimConfig,
+    rng: random.Random,
+    as_of: datetime,
+) -> None:
+    """Modify boxes in place (after plant_errors, before the messages are built)."""
+    from simulator.models import HALF_DAY
+
+    free = [b for b in boxes if b.planted is None and _visible(b, as_of)]
+    gone = [b for b in free if b.direction == "import" and b.gate_out_time <= as_of]
+    for b in _take(rng, gone, cfg.n_new_kind):
+        b.planted, b.planted_variant = "N1", NEW_KINDS["N1"]
+        b.gate_out_time = b.discharge_time - timedelta(hours=rng.randint(1, 6))
+    for b in _take(rng, gone, cfg.n_new_kind):
+        b.planted, b.planted_variant = "N2", NEW_KINDS["N2"]
+        b.time_shift_hours = 48
+
+    free = [b for b in free if b.planted is None]  # N1 / N2 boxes are used up
+    departed = [b for b in free if b.direction == "export" and b.load_state == "loaded"
+                and vessels[b.vessel_id].status == "departed"]
+    for b in _take(rng, departed, cfg.n_new_kind):
+        others = [v for v in vessels if v != b.vessel_id]
+        b.planted, b.planted_variant = "N3", NEW_KINDS["N3"]
+        b.wrong_vessel_id = rng.choice(others)
+
+    free = [b for b in free if b.planted is None]
+    # N4 needs a LATER discharge message of the same vessel to exist (12-hour windows)
+    windows: dict[str, set[int]] = {}
+    for b in free:
+        if b.direction == "import" and b.discharge_time <= as_of:
+            k = int((b.discharge_time - vessels[b.vessel_id].arrival) / HALF_DAY)
+            windows.setdefault(b.vessel_id, set()).add(k)
+    eligible = [b for b in free if b.direction == "import" and b.discharge_time <= as_of
+                and (int((b.discharge_time - vessels[b.vessel_id].arrival) / HALF_DAY) + 1)
+                in windows.get(b.vessel_id, set())]
+    for b in _take(rng, eligible, cfg.n_new_kind):
+        b.planted, b.planted_variant = "N4", NEW_KINDS["N4"]
+        b.duplicate_next_message = True

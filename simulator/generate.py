@@ -1,6 +1,10 @@
-"""Synthetic terminal simulator, CLEAN mode.
+"""Synthetic terminal simulator (clean and noisy modes).
 
 Run:  python -m simulator.generate --mode clean --seed 42 --out data/generated/clean
+      python -m simulator.generate --mode noisy --seed 7 --out data/generated/noisy
+
+Noisy mode = clean mode + error types no rule covers (errors.plant_new_errors) + messy
+formatting and damaged files (noise.py). The answer key lists every one of them.
 
 Output folder:
     edi/*.edi            COPRAR / CODECO / COARRI files, named by send time
@@ -28,9 +32,9 @@ from pathlib import Path
 import yaml
 
 from core import iso6346
-from simulator import edi
-from simulator.errors import assert_valid_clean_data, plant_errors
-from simulator.models import Box, MessageSpec, Row, SimConfig, Vessel
+from simulator import edi, noise
+from simulator.errors import NEW_KINDS, assert_valid_clean_data, plant_errors, plant_new_errors
+from simulator.models import HALF_DAY, Box, MessageSpec, Row, SimConfig, Vessel
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,8 +55,6 @@ VESSEL_WORDS = [
     "Gannet", "Harrier", "Ibis", "Juno", "Kodiak", "Lagoon", "Meridian", "Narwhal",
     "Osprey", "Pelican", "Quill", "Raven", "Stellar", "Tern", "Ursa", "Voyager",
 ]
-
-HALF_DAY = timedelta(hours=12)
 
 
 def _m(dt: datetime) -> datetime:
@@ -198,12 +200,17 @@ def build_messages(
 
         # COARRI discharge: one report per 12h window while the vessel is working
         buckets: dict[int, list[Box]] = defaultdict(list)
+        later: dict[int, list[Box]] = defaultdict(list)  # N4: also named in the NEXT message
         for b in imports:
             if b.discharge_time <= as_of:
-                buckets[int((b.discharge_time - v.arrival) / HALF_DAY)].append(b)
+                k = int((b.discharge_time - v.arrival) / HALF_DAY)
+                buckets[k].append(b)
+                if b.duplicate_next_message:
+                    later[k + 1].append(b)
         for k in sorted(buckets):
             ordered = sorted(buckets[k], key=lambda x: x.discharge_time)
             rows = [Row(b, b.discharge_time) for b in ordered]
+            rows += [Row(b, b.discharge_time) for b in later.get(k, [])]  # N4 repeats
             send = min(v.arrival + HALF_DAY * (k + 1) + timedelta(minutes=15), as_of)
             specs.append(MessageSpec("COARRI", "discharge", send, v, _with_duplicates(rows)))
 
@@ -212,7 +219,7 @@ def build_messages(
             rows = []
             for b in sorted(exports, key=lambda x: x.load_time or v.departure):
                 if b.load_state == "loaded":
-                    rows.append(Row(b, b.load_time))
+                    rows.append(Row(b, b.load_time, vessel_id=b.wrong_vessel_id))
                 elif b.load_state == "not_loaded":
                     rows.append(Row(b, None, not_loaded=True))
                 # 'absent' containers are simply not listed
@@ -231,7 +238,8 @@ def build_messages(
                 days[t.date()].append(b)
         for day in sorted(days):
             ordered = sorted(days[day], key=lambda x: getattr(x, attr))
-            rows = [Row(b, getattr(b, attr)) for b in ordered]
+            rows = [Row(b, getattr(b, attr) + timedelta(hours=b.time_shift_hours))
+                    for b in ordered]
             send = min(datetime.combine(day, time(23, 55)), as_of)
             specs.append(MessageSpec("CODECO", purpose, send, None, rows))
 
@@ -286,6 +294,9 @@ def summarize_imports(boxes: list[Box], as_of: datetime, free_days: int) -> dict
     }
 
 
+COVERED = {"R1", "R2", "R3", "R4", "R5", "R7"}
+
+
 def build_ground_truth(
     cfg: SimConfig, mode: str, boxes: list[Box], vessels: dict[str, Vessel],
     specs: list[MessageSpec], as_of: datetime, summary: dict,
@@ -301,13 +312,23 @@ def build_ground_truth(
             details = {"original_weight": b.original_weight, "weight_in_file": b.weight}
         elif b.planted == "R3":
             details = {"original_type": b.original_type, "type_in_file": b.iso_type}
+        covered = b.planted in COVERED
+        if b.planted == "N2":
+            details = {"gate_out_stamped_hours_late": b.time_shift_hours}
+        elif b.planted == "N3":
+            details = {"vessel_in_load_list": b.vessel_id, "vessel_in_confirmation":
+                       b.wrong_vessel_id}
         planted.append({
-            "rule_id": b.planted, "variant": b.planted_variant, "container_no": b.container_no,
-            "vessel_id": b.vessel_id, "files": b.files, "expected_rules": [b.planted],
-            "details": details,
+            # rule_id is None for the new error types: NO rule is written for them
+            "rule_id": b.planted if covered else None, "kind_id": b.planted,
+            "variant": b.planted_variant, "container_no": b.container_no,
+            "vessel_id": b.vessel_id, "files": b.files, "covered_by_rules": covered,
+            "expected_rules": [b.planted] if covered else [], "details": details,
         })
     order = {"R1": 1, "R2": 2, "R3": 3, "R4": 4, "R5": 5, "R7": 7}
-    planted.sort(key=lambda p: (order[p["rule_id"]], p["container_no"]))
+    if mode == "noisy":
+        order |= {k: 10 + i for i, k in enumerate(NEW_KINDS)}
+    planted.sort(key=lambda p: (order[p["kind_id"]], p["container_no"]))
 
     def controls(pred):
         return [b.container_no for b in boxes if b.planted is None and pred(b)]
@@ -328,7 +349,7 @@ def build_ground_truth(
             "state_at_as_of": _state(b, vessels[b.vessel_id], as_of), "planted": b.planted,
         } for b in boxes],
         "planted_errors": planted,
-        "planted_counts": {r: sum(p["rule_id"] == r for p in planted) for r in order.keys()},
+        "planted_counts": {r: sum(p["kind_id"] == r for p in planted) for r in order.keys()},
         "negative_controls": {
             "r5_not_due_cutoff_not_passed": controls(
                 lambda b: b.direction == "export" and vessels[b.vessel_id].status == "arrived"
@@ -345,19 +366,60 @@ def build_ground_truth(
 
 
 # --------------------------------------------------------------------------- main
+def apply_file_noise(cfg: SimConfig, specs: list[MessageSpec], texts: dict[str, str],
+                     rng: random.Random):
+    """Damage some files and make others messy. Returns (texts, formatting_noise, corrupted)."""
+    texts = dict(texts)
+    n = len(specs)
+    protected = lambda s: any(r.box.planted for r in s.rows)  # noqa: E731 - keep planted cases
+    middle = [s for i, s in enumerate(specs)
+              if 0.1 * n <= i <= 0.9 * n and 3 <= len(s.rows) <= 40 and not protected(s)]
+    corrupted = []
+    for s in sorted(rng.sample(middle, min(cfg.n_truncated_files, len(middle))),
+                    key=lambda s: s.seq):
+        texts[s.filename] = noise.truncate(texts[s.filename], rng)
+        corrupted.append({
+            "filename": s.filename, "kind": "truncated", "message_type": s.message_type,
+            "purpose": s.purpose,
+            "containers_lost": sorted({r.box.container_no for r in s.rows}),
+            "note": "the whole file is rejected by the parser, so these rows are never loaded",
+        })
+    damaged = {c["filename"] for c in corrupted}
+    formatting = []
+    for s in specs:
+        if s.filename in damaged or rng.random() >= cfg.share_messy_files:
+            continue
+        kinds = noise.pick_kinds(rng)
+        numbers: list[str] = []
+        if "lowercase_number" in kinds:
+            plain = sorted({r.box.container_no for r in s.rows if not r.box.planted})
+            numbers = sorted(rng.sample(plain, min(len(plain), rng.randint(1, 3))))
+            if not numbers:
+                kinds.remove("lowercase_number")
+        if not kinds:
+            continue
+        texts[s.filename] = noise.make_messy(texts[s.filename], kinds, numbers)
+        formatting.append({"filename": s.filename, "kinds": kinds, "lowercased": numbers,
+                           "containers": sorted({r.box.container_no for r in s.rows}),
+                           "expect": "loads_clean"})
+    return texts, formatting, corrupted
+
+
 def _free_days_import() -> int:
     policy = yaml.safe_load((ROOT / "data" / "policy.yaml").read_text(encoding="utf-8"))
     return int(policy["free_days"]["import"])
 
 
 def generate(cfg: SimConfig, out_dir: Path, mode: str = "clean") -> dict:
-    if mode != "clean":
-        raise NotImplementedError("noisy mode is built in Phase 9")
+    if mode not in ("clean", "noisy"):
+        raise ValueError(f"unknown mode {mode!r}")
     rng = random.Random(cfg.seed)
     vessels, as_of = build_vessels(cfg, rng)
     occupancy = build_occupancy(vessels, as_of, rng)
     boxes = build_boxes(cfg, vessels, occupancy, rng)
     plant_errors(boxes, vessels, cfg, rng, as_of)
+    if mode == "noisy":
+        plant_new_errors(boxes, vessels, cfg, rng, as_of)
     assert_valid_clean_data(boxes)
     specs = build_messages(boxes, vessels, as_of, rng)
 
@@ -366,8 +428,13 @@ def generate(cfg: SimConfig, out_dir: Path, mode: str = "clean") -> dict:
     for old in edi_dir.glob("*.edi"):  # no stale files from an earlier run
         old.unlink()
     manifest = []
+    texts = {s.filename: edi.build_text(s) for s in specs}
+    formatting_noise, corrupted = [], []
+    if mode == "noisy":
+        texts, formatting_noise, corrupted = apply_file_noise(cfg, specs, texts, rng)
     for s in specs:
-        (edi_dir / s.filename).write_text(edi.build_text(s), encoding="utf-8", newline="\n")
+        # newline="" keeps CRLF files exactly as the noise step wrote them
+        (edi_dir / s.filename).write_text(texts[s.filename], encoding="utf-8", newline="")
         manifest.append({"filename": s.filename, "message_type": s.message_type,
                          "purpose": s.purpose, "received_at": _iso(s.send_time),
                          "vessel_id": s.vessel.id if s.vessel else None,
@@ -376,6 +443,13 @@ def generate(cfg: SimConfig, out_dir: Path, mode: str = "clean") -> dict:
     # build_messages filled box.files, so the answer key can be built now
     summary = summarize_imports(boxes, as_of, _free_days_import())
     truth = build_ground_truth(cfg, mode, boxes, vessels, specs, as_of, summary)
+    if mode == "noisy":
+        truth["formatting_noise"] = formatting_noise
+        truth["corrupted_files"] = corrupted
+        truth["meta"]["note"] = ("All data is synthetic. NOISY mode: planted_errors with "
+                                 "rule_id null are error types no rule covers; "
+                                 "formatting_noise files must load without issues; "
+                                 "corrupted_files are cut off and cannot be parsed.")
 
     def dump(name: str, data) -> None:
         (out_dir / name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8",

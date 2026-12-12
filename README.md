@@ -295,6 +295,19 @@ Rules worth knowing:
   (they are handed to a human, as above).
 - Risk scores are recomputed after an upload with the saved model; they are not retrained.
 
+## Noisy mode and evaluation (Phase 9)
+
+```powershell
+.venv\Scripts\python -m simulator.generate --mode noisy --seed 7 --out data/generated/noisy
+.venv\Scripts\python -m eval.eval_rules --compare      # clean vs noisy, writes eval/results/rules_eval.md
+.venv\Scripts\python -m eval.eval_model_noisy          # risk model on a new seed, with and without noise
+```
+
+Noisy mode keeps the planted R1-R7 errors and adds error types no rule covers, messy (but valid)
+formatting, and truncated files. Every one of them is listed in the answer key (see
+`instructions.md`). The evaluation loads each set into its own temporary database schema, so your
+real data is not touched. Results are in `eval/results/`.
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong
