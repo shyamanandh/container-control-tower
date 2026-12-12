@@ -2,8 +2,8 @@
   "clean": {
     "meta": {
       "mode": "clean",
-      "seed": 42,
-      "as_of": "2026-03-26T17:29",
+      "seed": 11,
+      "as_of": "2026-03-25T07:53",
       "n_files": 379,
       "note": "All data is synthetic."
     },
@@ -58,11 +58,11 @@
           "false_alarm_examples": []
         },
         "R5": {
-          "planted": 20,
-          "caught": 20,
+          "planted": 13,
+          "caught": 13,
           "missed": 0,
           "false_alarms": 0,
-          "flagged": 20,
+          "flagged": 13,
           "catch_rate": 1.0,
           "false_alarm_rate": 0.0,
           "false_alarms_per_1000_clean": 0.0,
@@ -106,29 +106,29 @@
       },
       "negative_controls": {
         "r5_not_due_cutoff_not_passed": {
-          "size": 18,
+          "size": 20,
           "wrongly_flagged": 0
         },
         "r7_not_due_vessel_not_departed": {
-          "size": 93,
+          "size": 53,
           "wrongly_flagged": 0
         },
         "imports_still_in_yard": {
-          "size": 90,
+          "size": 76,
           "wrongly_flagged": 0
         }
       },
       "unplanted_containers_flagged": 0,
       "issue_rows_on_unplanted_containers": 0,
-      "n_containers": 4222,
-      "n_planted": 110,
-      "n_flagged_pairs": 110
+      "n_containers": 4063,
+      "n_planted": 103,
+      "n_flagged_pairs": 103
     },
     "load": {
       "files": 379,
       "parsed": 379,
       "failed": 0,
-      "events": 10096
+      "events": 9791
     },
     "false_alarm_causes": {
       "planted for another rule": [],
@@ -154,9 +154,9 @@
   "noisy": {
     "meta": {
       "mode": "noisy",
-      "seed": 7,
-      "as_of": "2026-03-27T04:56",
-      "n_files": 382,
+      "seed": 11,
+      "as_of": "2026-03-25T07:53",
+      "n_files": 379,
       "note": "All data is synthetic. NOISY mode: planted_errors with rule_id null are error types no rule covers; formatting_noise files must load without issues; corrupted_files are cut off and cannot be parsed."
     },
     "score": {
@@ -165,19 +165,13 @@
           "planted": 20,
           "caught": 20,
           "missed": 0,
-          "false_alarms": 17,
-          "flagged": 37,
+          "false_alarms": 0,
+          "flagged": 20,
           "catch_rate": 1.0,
-          "false_alarm_rate": 0.4594594594594595,
-          "false_alarms_per_1000_clean": 4.230960676953709,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
           "missed_examples": [],
-          "false_alarm_examples": [
-            "drfu6637477",
-            "drfu6876276",
-            "drfu8708538",
-            "drfu9421861",
-            "krtu2569903"
-          ]
+          "false_alarm_examples": []
         },
         "R2": {
           "planted": 20,
@@ -216,40 +210,34 @@
           "false_alarm_examples": []
         },
         "R5": {
-          "planted": 14,
-          "caught": 14,
+          "planted": 13,
+          "caught": 13,
           "missed": 0,
-          "false_alarms": 17,
-          "flagged": 31,
+          "false_alarms": 20,
+          "flagged": 33,
           "catch_rate": 1.0,
-          "false_alarm_rate": 0.5483870967741935,
-          "false_alarms_per_1000_clean": 4.224652087475149,
+          "false_alarm_rate": 0.6060606060606061,
+          "false_alarms_per_1000_clean": 4.938271604938271,
           "missed_examples": [],
           "false_alarm_examples": [
-            "DRFU5611040",
-            "DRFU5937844",
-            "DRFU7254507",
-            "HJWU0515420",
-            "HJWU2658478"
+            "DRFU2303050",
+            "HJWU0857038",
+            "KRTU2702111",
+            "KRTU3826800",
+            "KRTU6829188"
           ]
         },
         "R7": {
           "planted": 20,
           "caught": 20,
           "missed": 0,
-          "false_alarms": 5,
-          "flagged": 25,
+          "false_alarms": 0,
+          "flagged": 20,
           "catch_rate": 1.0,
-          "false_alarm_rate": 0.2,
-          "false_alarms_per_1000_clean": 1.2444001991040319,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
           "missed_examples": [],
-          "false_alarm_examples": [
-            "DRFU6637477",
-            "DRFU8708538",
-            "DRFU9421861",
-            "NBDU5416051",
-            "VLXU2884967"
-          ]
+          "false_alarm_examples": []
         }
       },
       "variants": {
@@ -276,29 +264,29 @@
       },
       "negative_controls": {
         "r5_not_due_cutoff_not_passed": {
-          "size": 24,
+          "size": 20,
           "wrongly_flagged": 0
         },
         "r7_not_due_vessel_not_departed": {
-          "size": 60,
+          "size": 53,
           "wrongly_flagged": 0
         },
         "imports_still_in_yard": {
-          "size": 61,
+          "size": 75,
           "wrongly_flagged": 0
         }
       },
-      "unplanted_containers_flagged": 39,
-      "issue_rows_on_unplanted_containers": 39,
-      "n_containers": 4038,
-      "n_planted": 144,
-      "n_flagged_pairs": 143
+      "unplanted_containers_flagged": 20,
+      "issue_rows_on_unplanted_containers": 20,
+      "n_containers": 4063,
+      "n_planted": 143,
+      "n_flagged_pairs": 123
     },
     "load": {
-      "files": 382,
-      "parsed": 379,
+      "files": 379,
+      "parsed": 376,
       "failed": 3,
-      "events": 9562
+      "events": 9735
     },
     "false_alarm_causes": {
       "planted for another rule": [],
@@ -306,203 +294,107 @@
       "lost with a damaged file": [
         {
           "rule": "R5",
-          "container": "DRFU5611040",
-          "message": "Export container DRFU5611040 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "DRFU2303050",
+          "message": "Export container DRFU2303050 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "DRFU5937844",
-          "message": "Export container DRFU5937844 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "HJWU0857038",
+          "message": "Export container HJWU0857038 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "DRFU7254507",
-          "message": "Export container DRFU7254507 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "KRTU2702111",
+          "message": "Export container KRTU2702111 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "HJWU0515420",
-          "message": "Export container HJWU0515420 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "KRTU3826800",
+          "message": "Export container KRTU3826800 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "HJWU2658478",
-          "message": "Export container HJWU2658478 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "KRTU6829188",
+          "message": "Export container KRTU6829188 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
         },
         {
           "rule": "R5",
-          "container": "HJWU8864985",
-          "message": "Export container HJWU8864985 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "KRTU9003482",
+          "message": "Export container KRTU9003482 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
         },
         {
           "rule": "R5",
-          "container": "KRTU2083260",
-          "message": "Export container KRTU2083260 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "NBDU0480994",
+          "message": "Export container NBDU0480994 is on the load list of vessel V008 but has no gate-in, and the export cutoff (2026-01-21 00:14) has passed"
         },
         {
           "rule": "R5",
-          "container": "KRTU2804427",
-          "message": "Export container KRTU2804427 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+          "container": "NBDU2514115",
+          "message": "Export container NBDU2514115 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "KRTU4624105",
-          "message": "Export container KRTU4624105 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "NBDU8284410",
+          "message": "Export container NBDU8284410 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "NBDU0961264",
-          "message": "Export container NBDU0961264 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "PLMU0703951",
+          "message": "Export container PLMU0703951 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "NBDU1912433",
-          "message": "Export container NBDU1912433 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "PLMU1658420",
+          "message": "Export container PLMU1658420 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "PLMU4634890",
-          "message": "Export container PLMU4634890 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+          "container": "PLMU2547586",
+          "message": "Export container PLMU2547586 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
         },
         {
           "rule": "R5",
-          "container": "SXCU2685853",
-          "message": "Export container SXCU2685853 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+          "container": "PLMU7692099",
+          "message": "Export container PLMU7692099 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         },
         {
           "rule": "R5",
-          "container": "SXCU8630360",
-          "message": "Export container SXCU8630360 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "SXCU0780384",
+          "message": "Export container SXCU0780384 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
         },
         {
           "rule": "R5",
-          "container": "VLXU5079072",
-          "message": "Export container VLXU5079072 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+          "container": "SXCU1104229",
+          "message": "Export container SXCU1104229 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "SXCU8193188",
+          "message": "Export container SXCU8193188 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "VLXU0285975",
+          "message": "Export container VLXU0285975 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "VLXU0934061",
+          "message": "Export container VLXU0934061 is on the load list of vessel V006 but has no gate-in, and the export cutoff (2026-01-17 06:49) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "ZQAU7843737",
+          "message": "Export container ZQAU7843737 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "ZQAU9353256",
+          "message": "Export container ZQAU9353256 is on the load list of vessel V007 but has no gate-in, and the export cutoff (2026-01-18 20:35) has passed"
         }
       ],
       "lost with a messy file the parser rejected": [],
-      "messy formatting": [
-        {
-          "rule": "R1",
-          "container": "drfu6637477",
-          "message": "Container number 'drfu6637477' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "drfu6876276",
-          "message": "Container number 'drfu6876276' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "drfu8708538",
-          "message": "Container number 'drfu8708538' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "drfu9421861",
-          "message": "Container number 'drfu9421861' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "krtu2569903",
-          "message": "Container number 'krtu2569903' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "krtu6827138",
-          "message": "Container number 'krtu6827138' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "krtu9375659",
-          "message": "Container number 'krtu9375659' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "nbdu1501978",
-          "message": "Container number 'nbdu1501978' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "nbdu5416051",
-          "message": "Container number 'nbdu5416051' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "plmu1845098",
-          "message": "Container number 'plmu1845098' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "plmu3769551",
-          "message": "Container number 'plmu3769551' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "plmu8972324",
-          "message": "Container number 'plmu8972324' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "sxcu9041791",
-          "message": "Container number 'sxcu9041791' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "vlxu2884967",
-          "message": "Container number 'vlxu2884967' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "vlxu3672896",
-          "message": "Container number 'vlxu3672896' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "vlxu6065582",
-          "message": "Container number 'vlxu6065582' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R1",
-          "container": "zqau9200982",
-          "message": "Container number 'zqau9200982' has the wrong format (need 3 letters + U/J/Z + 7 digits)"
-        },
-        {
-          "rule": "R5",
-          "container": "SXCU9041791",
-          "message": "Export container SXCU9041791 is on the load list of vessel V041 but has no gate-in, and the export cutoff (2026-03-20 17:30) has passed"
-        },
-        {
-          "rule": "R5",
-          "container": "ZQAU9200982",
-          "message": "Export container ZQAU9200982 is on the load list of vessel V041 but has no gate-in, and the export cutoff (2026-03-20 17:30) has passed"
-        },
-        {
-          "rule": "R7",
-          "container": "DRFU6637477",
-          "message": "Container DRFU6637477 was gated in and is on the load list of vessel V034, which has departed, but it is missing from the load confirmation"
-        },
-        {
-          "rule": "R7",
-          "container": "DRFU8708538",
-          "message": "Container DRFU8708538 was gated in and is on the load list of vessel V028, which has departed, but it is missing from the load confirmation"
-        },
-        {
-          "rule": "R7",
-          "container": "DRFU9421861",
-          "message": "Container DRFU9421861 was gated in and is on the load list of vessel V028, which has departed, but it is missing from the load confirmation"
-        },
-        {
-          "rule": "R7",
-          "container": "NBDU5416051",
-          "message": "Container NBDU5416051 was gated in and is on the load list of vessel V034, which has departed, but it is missing from the load confirmation"
-        },
-        {
-          "rule": "R7",
-          "container": "VLXU2884967",
-          "message": "Container VLXU2884967 was gated in and is on the load list of vessel V034, which has departed, but it is missing from the load confirmation"
-        }
-      ],
+      "messy formatting": [],
       "unexplained": []
     },
     "miss_causes": {
@@ -530,7 +422,7 @@
     "files": {
       "damaged_files": 3,
       "damaged_detected": 3,
-      "messy_files": 67,
+      "messy_files": 72,
       "messy_rejected": [],
       "other_parse_failures": []
     }

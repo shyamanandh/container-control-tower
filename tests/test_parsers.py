@@ -195,3 +195,28 @@ def test_a_una_line_before_unb_is_accepted_and_odd_separators_are_not(small_data
     assert len(with_una.events) == len(plain.events) > 0
     odd = parse_text("UNA;*,! \n" + text, f.name)
     assert "UNA" in odd.message
+
+
+# ------------------------------------------------------------------ container number normalising
+def _file_of(small_dataset, kind):
+    files = sorted((small_dataset[0] / "edi").glob("*.edi"))
+    return next(p for p in files if f"_{kind}_" in p.name)
+
+
+@pytest.mark.parametrize("kind", ["COPRAR", "CODECO", "COARRI"])
+@pytest.mark.parametrize("style", ["lowercase", "padded", "both"])
+def test_every_parser_reads_a_lowercase_or_padded_number_as_the_same_container(
+        small_dataset, kind, style):
+    path = _file_of(small_dataset, kind)
+    text = path.read_text("utf-8")
+    reference = parse_text(text, path.name)
+    first = reference.events[0].container_no
+    old = f"EQD+CN+{first}+"
+    assert old in text
+    new = {"lowercase": f"EQD+CN+{first.lower()}+", "padded": f"EQD+CN+  {first}  +",
+           "both": f"EQD+CN+ {first.lower()} +"}[style]
+    changed = parse_text(text.replace(old, new), path.name)
+    assert not isinstance(changed, ParseFailure)
+    assert [e.container_no for e in changed.events] == [e.container_no for e in reference.events]
+    assert [c.container_no for c in changed.containers] == [
+        c.container_no for c in reference.containers]

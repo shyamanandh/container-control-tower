@@ -308,6 +308,31 @@ formatting, and truncated files. Every one of them is listed in the answer key (
 `instructions.md`). The evaluation loads each set into its own temporary database schema, so your
 real data is not touched. Results are in `eval/results/`.
 
+What the noisy results mean (read this before quoting a number):
+
+- **A truncated file causes downstream R5 alarms, and the PARSE issue is the root cause.** When a
+  gate-in file is cut off, the whole file is rejected (one `PARSE` issue), so its containers have
+  no gate-in event and R5 reports them. The answer key counts those R5 alarms as false alarms; in
+  practice the PARSE issue on the damaged file is the thing to look at first.
+- **The four new error types are not covered by any rule, by design** (gate-out before discharge,
+  an event stamped after its own message, another vessel in the load confirmation, a container
+  discharged in two messages). They are reported as a separate table of misses so they do not
+  hide how the covered rules did.
+- **Container numbers are normalised once, in the parser** (upper case, trimmed). The first noisy
+  run (seed 7) showed lower-case numbers being read as separate containers: 39 false alarms. After
+  the fix the same data gives 15, all from the truncated files. The final numbers use a fresh
+  seed (11) that was not used while fixing: see `eval/results/rules_eval.md`. The seed 7 files
+  before and after the fix are kept for the record.
+- **Differences in the risk model across seeds are a simulator artifact, not a finding about
+  customers.** Customer effects are re-drawn for every seed, so what the model learned about
+  customers on seed 42 cannot be expected to carry over. On seed 7 the all-features model lost
+  about 0.03 ROC-AUC against its Phase 6 test number while the model without customer/vessel
+  features held steady; on the final seed 11 it did not lose anything (0.610 clean, 0.597 noisy).
+  With about 1,400 rows per set, swings of 0.02-0.03 are normal seed-to-seed variation, so do not
+  read more into them. The noise itself costs little (about 0.01 ROC-AUC on seed 11). On seed 11
+  XGBoost beats the logistic baseline by only 0.02-0.03 ROC-AUC: the model is weak.
+
+
 ## Known limitations
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong

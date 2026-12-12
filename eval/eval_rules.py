@@ -343,13 +343,13 @@ def format_compare(clean: dict, noisy: dict, examples: int = 4) -> str:
     return "\n".join(L)
 
 
-def compare(out_dir: Path) -> str:
-    data = ROOT / "data" / "generated"
-    clean, noisy = evaluate_dir(data / "clean"), evaluate_dir(data / "noisy")
-    text = ("# Rules evaluation: clean and noisy\n\n" + format_compare(clean, noisy) + "\n")
+def compare(out_dir: Path, clean_dir: Path, noisy_dir: Path, name: str = "rules_eval",
+            title: str = "Rules evaluation: clean and noisy") -> str:
+    clean, noisy = evaluate_dir(clean_dir), evaluate_dir(noisy_dir)
+    text = f"# {title}\n\n" + format_compare(clean, noisy) + "\n"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "rules_eval.md").write_text(text, encoding="utf-8")
-    (out_dir / "rules_eval.json").write_text(
+    (out_dir / f"{name}.md").write_text(text, encoding="utf-8")
+    (out_dir / f"{name}.json").write_text(
         json.dumps({"clean": clean, "noisy": noisy}, indent=2, default=str) + "\n",
         encoding="utf-8")
     return text
@@ -360,9 +360,12 @@ def main() -> None:
     parser.add_argument("--dir", type=Path, default=ROOT / "data" / "generated" / "clean")
     parser.add_argument("--compare", action="store_true",
                         help="clean AND noisy side by side; writes eval/results/")
+    parser.add_argument("--noisy-dir", type=Path, default=ROOT / "data" / "generated" / "noisy")
+    parser.add_argument("--name", default="rules_eval", help="result file name (no extension)")
+    parser.add_argument("--title", default="Rules evaluation: clean and noisy")
     args = parser.parse_args()
     if args.compare:
-        print(compare(ROOT / "eval" / "results"))
+        print(compare(ROOT / "eval" / "results", args.dir, args.noisy_dir, args.name, args.title))
         return
     truth = json.loads((args.dir / "ground_truth.json").read_text(encoding="utf-8"))
     with db.connect() as conn:

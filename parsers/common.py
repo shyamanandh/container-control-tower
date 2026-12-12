@@ -119,7 +119,9 @@ def read_message(text: str) -> tuple[Header, list[RowData]]:
             if not number.strip():
                 raise ParseError("EQD segment without a container number")
             iso_type = _comp(el[2], 0) if len(el) > 2 else None
-            row = RowData(container_no=number.strip(), iso_type=iso_type)
+            # The ONE place container numbers are normalised: upper case, no padding. Files may
+            # write "drfu6637477" or " DRFU6637477 "; everything after the parser sees one number.
+            row = RowData(container_no=number.strip().upper(), iso_type=iso_type)
             rows.append(row)
             continue
         if row is None:  # header part

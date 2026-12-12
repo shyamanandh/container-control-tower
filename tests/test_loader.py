@@ -163,3 +163,25 @@ def test_loader_never_touches_ground_truth(conn, small_dataset, tmp_path):
     (work / "ground_truth.json").unlink()  # the loader must not need it
     report = load_directory(conn, work)
     assert report.files_failed == 0
+
+
+def test_a_lowercase_and_an_uppercase_report_of_one_container_load_as_one_container(
+        fresh_db, small_dataset):
+    from datetime import datetime
+
+    from core.loader import load_file
+    from parsers import parse_text
+
+    files = sorted((small_dataset[0] / "edi").glob("*.edi"))
+    path = next(p for p in files if "_COARRI_discharge_" in p.name)
+    text = path.read_text("utf-8")
+    first = parse_text(text, path.name).events[0].container_no
+    lower = text.replace(f"EQD+CN+{first}+", f"EQD+CN+{first.lower()}+")
+    gate = next(p for p in files if "_CODECO_gate_out_" in p.name)
+    for name, body in ((path.name, lower), (gate.name, gate.read_text("utf-8"))):
+        load_file(fresh_db, name, {"received_at": datetime(2026, 1, 20)}, parse_text(body, name))
+    numbers = [r[0] for r in fresh_db.execute("SELECT container_no FROM containers").fetchall()]
+    assert first in numbers and first.lower() not in numbers
+    assert len(numbers) == len(set(numbers))
+    assert fresh_db.execute("SELECT count(*) FROM containers WHERE lower(container_no) = %s",
+                            (first.lower(),)).fetchone()[0] == 1

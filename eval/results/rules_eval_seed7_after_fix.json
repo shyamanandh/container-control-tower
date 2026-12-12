@@ -1,0 +1,405 @@
+{
+  "clean": {
+    "meta": {
+      "mode": "clean",
+      "seed": 42,
+      "as_of": "2026-03-26T17:29",
+      "n_files": 379,
+      "note": "All data is synthetic."
+    },
+    "score": {
+      "rules": {
+        "R1": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R2": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R3": {
+          "planted": 15,
+          "caught": 15,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 15,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R4": {
+          "planted": 15,
+          "caught": 15,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 15,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R5": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R7": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        }
+      },
+      "variants": {
+        "R2 weight_missing": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R2 weight_out_of_range": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R7 absent_from_coarri": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R7 listed_not_loaded": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        }
+      },
+      "negative_controls": {
+        "r5_not_due_cutoff_not_passed": {
+          "size": 18,
+          "wrongly_flagged": 0
+        },
+        "r7_not_due_vessel_not_departed": {
+          "size": 93,
+          "wrongly_flagged": 0
+        },
+        "imports_still_in_yard": {
+          "size": 90,
+          "wrongly_flagged": 0
+        }
+      },
+      "unplanted_containers_flagged": 0,
+      "issue_rows_on_unplanted_containers": 0,
+      "n_containers": 4222,
+      "n_planted": 110,
+      "n_flagged_pairs": 110
+    },
+    "load": {
+      "files": 379,
+      "parsed": 379,
+      "failed": 0,
+      "events": 10096
+    },
+    "false_alarm_causes": {
+      "planted for another rule": [],
+      "uncovered error type": [],
+      "lost with a damaged file": [],
+      "lost with a messy file the parser rejected": [],
+      "messy formatting": [],
+      "unexplained": []
+    },
+    "miss_causes": {
+      "file rejected by the parser": [],
+      "no rule can see it": []
+    },
+    "uncovered": {},
+    "files": {
+      "damaged_files": 0,
+      "damaged_detected": 0,
+      "messy_files": 0,
+      "messy_rejected": [],
+      "other_parse_failures": []
+    }
+  },
+  "noisy": {
+    "meta": {
+      "mode": "noisy",
+      "seed": 7,
+      "as_of": "2026-03-27T04:56",
+      "n_files": 382,
+      "note": "All data is synthetic. NOISY mode: planted_errors with rule_id null are error types no rule covers; formatting_noise files must load without issues; corrupted_files are cut off and cannot be parsed."
+    },
+    "score": {
+      "rules": {
+        "R1": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R2": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R3": {
+          "planted": 15,
+          "caught": 15,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 15,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R4": {
+          "planted": 15,
+          "caught": 15,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 15,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        },
+        "R5": {
+          "planted": 14,
+          "caught": 14,
+          "missed": 0,
+          "false_alarms": 15,
+          "flagged": 29,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.5172413793103449,
+          "false_alarms_per_1000_clean": 3.7434489643124533,
+          "missed_examples": [],
+          "false_alarm_examples": [
+            "DRFU5611040",
+            "DRFU5937844",
+            "DRFU7254507",
+            "HJWU0515420",
+            "HJWU2658478"
+          ]
+        },
+        "R7": {
+          "planted": 20,
+          "caught": 20,
+          "missed": 0,
+          "false_alarms": 0,
+          "flagged": 20,
+          "catch_rate": 1.0,
+          "false_alarm_rate": 0.0,
+          "false_alarms_per_1000_clean": 0.0,
+          "missed_examples": [],
+          "false_alarm_examples": []
+        }
+      },
+      "variants": {
+        "R2 weight_missing": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R2 weight_out_of_range": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R7 absent_from_coarri": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        },
+        "R7 listed_not_loaded": {
+          "planted": 10,
+          "caught": 10,
+          "missed": 0
+        }
+      },
+      "negative_controls": {
+        "r5_not_due_cutoff_not_passed": {
+          "size": 24,
+          "wrongly_flagged": 0
+        },
+        "r7_not_due_vessel_not_departed": {
+          "size": 60,
+          "wrongly_flagged": 0
+        },
+        "imports_still_in_yard": {
+          "size": 61,
+          "wrongly_flagged": 0
+        }
+      },
+      "unplanted_containers_flagged": 15,
+      "issue_rows_on_unplanted_containers": 15,
+      "n_containers": 4021,
+      "n_planted": 144,
+      "n_flagged_pairs": 119
+    },
+    "load": {
+      "files": 382,
+      "parsed": 379,
+      "failed": 3,
+      "events": 9562
+    },
+    "false_alarm_causes": {
+      "planted for another rule": [],
+      "uncovered error type": [],
+      "lost with a damaged file": [
+        {
+          "rule": "R5",
+          "container": "DRFU5611040",
+          "message": "Export container DRFU5611040 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "DRFU5937844",
+          "message": "Export container DRFU5937844 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "DRFU7254507",
+          "message": "Export container DRFU7254507 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "HJWU0515420",
+          "message": "Export container HJWU0515420 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "HJWU2658478",
+          "message": "Export container HJWU2658478 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "HJWU8864985",
+          "message": "Export container HJWU8864985 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "KRTU2083260",
+          "message": "Export container KRTU2083260 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "KRTU2804427",
+          "message": "Export container KRTU2804427 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "KRTU4624105",
+          "message": "Export container KRTU4624105 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "NBDU0961264",
+          "message": "Export container NBDU0961264 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "NBDU1912433",
+          "message": "Export container NBDU1912433 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "PLMU4634890",
+          "message": "Export container PLMU4634890 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "SXCU2685853",
+          "message": "Export container SXCU2685853 is on the load list of vessel V016 but has no gate-in, and the export cutoff (2026-02-04 13:12) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "SXCU8630360",
+          "message": "Export container SXCU8630360 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        },
+        {
+          "rule": "R5",
+          "container": "VLXU5079072",
+          "message": "Export container VLXU5079072 is on the load list of vessel V015 but has no gate-in, and the export cutoff (2026-02-02 14:03) has passed"
+        }
+      ],
+      "lost with a messy file the parser rejected": [],
+      "messy formatting": [],
+      "unexplained": []
+    },
+    "miss_causes": {
+      "file rejected by the parser": [],
+      "no rule can see it": []
+    },
+    "uncovered": {
+      "gate_out_before_discharge": {
+        "planted": 10,
+        "flagged_by_a_rule": 0
+      },
+      "event_time_after_its_message": {
+        "planted": 10,
+        "flagged_by_a_rule": 0
+      },
+      "other_vessel_in_load_confirmation": {
+        "planted": 10,
+        "flagged_by_a_rule": 0
+      },
+      "discharged_in_two_messages": {
+        "planted": 10,
+        "flagged_by_a_rule": 0
+      }
+    },
+    "files": {
+      "damaged_files": 3,
+      "damaged_detected": 3,
+      "messy_files": 67,
+      "messy_rejected": [],
+      "other_parse_failures": []
+    }
+  }
+}
