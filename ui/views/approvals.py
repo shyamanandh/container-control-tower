@@ -101,6 +101,30 @@ def show_timeline(no: str, tl) -> None:
                               ).set_index("Time"))
 
 
+def show_checks(review: dict) -> None:
+    """The safety checks as plain sentences: all passed, or one bullet per problem."""
+    problems = []
+    check = review.get("check")
+    if check is not None:
+        problems += [str(p) for p in check.get("problems") or []]
+    elif review.get("halt_detail"):
+        problems.append(str(review["halt_detail"]))  # stopped before the draft check ran
+    if review.get("flags"):
+        problems.append("The email scan flagged: " + ", ".join(str(f) for f in review["flags"]))
+    if review.get("rejected_candidates"):
+        found = ", ".join(str(c["text"] if isinstance(c, dict) else c)
+                          for c in review["rejected_candidates"])
+        problems.append(f"Container numbers that failed validation: {found}")
+    if problems:
+        st.text("Problems found:")
+        for problem in problems:
+            st.text(f"\u2022 {problem}")
+    elif check is None:
+        st.text("No draft check was run for this item.")
+    else:
+        st.text("All checks passed")
+
+
 def show_evidence(detail) -> None:
     review = detail["review"]
     with st.expander("Timeline", expanded=detail["status"] == "needs_human"):
@@ -115,10 +139,11 @@ def show_evidence(detail) -> None:
             st.text("Steps: " + " > ".join(
                 f"{s['node']} (skipped)" if s["skipped"] else s["node"] for s in steps))
         st.text(f"Intent confidence: {conf_text(detail)}")
-        for key in ("halt_detail", "check", "flags", "rejected_candidates", "kb_sources",
-                    "kb_error"):
-            if review.get(key):
-                st.text(f"{key}: {review[key]}")
+        show_checks(review)
+        if review.get("kb_sources"):
+            st.text("Rule documents used: " + ", ".join(review["kb_sources"]))
+        if review.get("kb_error"):
+            st.text(f"Rule search problem: {review['kb_error']}")
     with st.expander("Technical details"):
         st.json({"tool_results": review.get("tool_results"), "facts": review.get("facts"),
                  "path": review.get("path")}, expanded=False)

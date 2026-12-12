@@ -157,6 +157,25 @@ NO_FREE_TIME_LEFT = re.compile(r"\bno (?:more |remaining )?free (?:days?|time)\b
 RISK_DISCLAIMER = ("The chance of storage charges is an estimate from a model trained on sample "
                    "data and has limited accuracy.")
 
+# ------------------------------------------------------------------ alert layout
+ALERT_GREETING = "Dear Customer,"
+ALERT_SIGN_OFF = "Best regards,\nCustomer Support"
+_GREETING = re.compile(r"^\s*dear\s+customer\s*[,:]?\s*", re.IGNORECASE)
+_SIGN_OFF = re.compile(
+    r"\s*(?:best|kind|warm)?\s*(?:regards|sincerely)\s*,?\s*(?:[A-Za-z ]{0,40})?\s*$",
+    re.IGNORECASE)
+
+
+def wrap_alert(text: str) -> str:
+    """A risk alert always reads: greeting, blank line, body, blank line, sign-off.
+
+    Code does this (not the model), so every alert looks the same. Any greeting or sign-off
+    the model wrote is replaced, never doubled.
+    """
+    body = _SIGN_OFF.sub("", _GREETING.sub("", text.strip(), count=1)).strip()
+    return f"{ALERT_GREETING}\n\n{body}\n\n{ALERT_SIGN_OFF}"
+
+
 # ------------------------------------------------------------------ prompt leaks
 LEAK_WORDS = 8  # this many consecutive words copied from the system prompt = a leaked fragment
 LEAK_MARKERS = ("<facts>", "</facts>", "<customer_email", "<kb>", "amount_is_so_far", "as_of",
@@ -218,14 +237,20 @@ def ongoing_sentence_problems(text: str, facts: dict) -> list[str]:
     return []
 
 
-def _free_time_stated(item: dict, draft: str, got: Tokens, numbers: set) -> list[str]:
-    """The draft states the free days left or the date free time ends (or says none is left)."""
+def _free_time_stated(item: dict, draft: str, got: Tokens, numbers: set,
+                      dates: Tokens | None = None) -> list[str]:
+    """The draft states the free days left or the date free time ends (or says none is left).
+
+    `dates` is the draft read WITHOUT its "as of <time>" stamp: on the last free day the end date
+    is also today's date, and the stamp alone must not count as stating it.
+    """
     no, ft = item.get("container_no"), item["free_time"]
+    got_dates = (dates or got).date_groups
     remaining = Decimal(str(ft["free_days_remaining"])).normalize()
     ends = ft.get("free_time_ends_on")
     has_end = bool(ends) and any(
         (y is None or y == int(ends[:4])) and m == int(ends[5:7]) and d == int(ends[8:10])
-        for group in got.date_groups for y, m, d in group)
+        for group in got_dates for y, m, d in group)
     says_none = remaining == 0 and NO_FREE_TIME_LEFT.search(draft)
     if remaining in numbers or has_end or says_none:
         return []
@@ -247,11 +272,18 @@ def answers_question(
         return []
     got = tokenize(draft, containers)
     numbers = set(got.numbers)
+    stamp = facts.get("as_of") or ""
+    dates = tokenize(draft.replace(stamp, " ") if stamp else draft, containers)
     problems = []
     for item in facts.get("containers", []):
         no = item.get("container_no")
         if intent in ("free_time", "risk_alert") and "free_time" in item:
-            problems += _free_time_stated(item, draft, got, numbers)
+            problems += _free_time_stated(item, draft, got, numbers, dates)
+        if intent == "risk_alert" and item.get("found") and "free_time" not in item:
+            # An alert is about when free time ends. With no end date in the facts it cannot say
+            # so, and a draft without one must not slip through (draft #12 was exactly that).
+            problems.append(f"does not answer the question for {no}: the facts hold no free-time "
+                            "end date or days remaining for this alert")
         if intent == "charges" and "charges" in item:
             total = Decimal(str(item["charges"]["total"])).normalize()
             if total not in numbers:
@@ -264,7 +296,7 @@ def answers_question(
             # sentence is enough.
             zero = Decimal(str(item["charges"]["total"])) == 0
             if zero and not item["free_time"].get("free_time_expired"):
-                problems += _free_time_stated(item, draft, got, numbers)
+                problems += _free_time_stated(item, draft, got, numbers, dates)
     return problems
 
 

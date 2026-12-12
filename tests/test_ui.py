@@ -669,3 +669,42 @@ def test_the_fixed_style_block_carries_no_data():
     at = run("overview.py", FakeClient())
     style = [m.value for m in at.markdown if m.value.startswith("<style>")]
     assert len(style) == 1 and "{" in style[0] and "MSKU" not in style[0]
+
+
+# ------------------------------------------------------------------ the Checks panel
+def checks_lines(at):
+    panel = next(e for e in at.expander if e.label == "Checks")
+    return [t.value for t in panel.text]
+
+
+def test_checks_say_all_checks_passed_in_plain_text():
+    at = open_view(queue(), "Waiting for review")
+    lines = checks_lines(at)
+    assert "All checks passed" in lines
+    assert not any("{" in line or "[" in line for line in lines)  # no raw dict or list
+
+
+def test_checks_list_each_problem_as_a_bullet_and_the_scan_flags():
+    bad = detail(2, "needs_human", blocked_draft=True)
+    bad["review"]["check"] = {"ok": False, "problems": [
+        "number 999.99 is not in the tool results",
+        "does not answer the question for MSKU0000011: the draft does not state the total"]}
+    bad["review"]["flags"] = ["ignore_instructions"]
+    bad["review"]["rejected_candidates"] = [{"text": "MSKU0000012", "reason": "check digit"}]
+    at = run("approvals.py", FakeClient([bad]))
+    lines = checks_lines(at)
+    assert "Problems found:" in lines and "All checks passed" not in lines
+    assert "• number 999.99 is not in the tool results" in lines
+    assert any(line.startswith("• does not answer the question") for line in lines)
+    assert "• The email scan flagged: ignore_instructions" in lines
+    assert "• Container numbers that failed validation: MSKU0000012" in lines
+    assert not any("'ok'" in line or "{'" in line for line in lines)
+
+
+def test_checks_for_an_item_stopped_before_any_draft_show_the_reason_not_a_dict():
+    stopped = detail(2, "needs_human", draft_text="", has_draft=False)
+    stopped["review"]["check"] = None
+    stopped["review"]["halt_detail"] = "the email looks like an attempt to give instructions"
+    at = run("approvals.py", FakeClient([stopped]))
+    lines = checks_lines(at)
+    assert "• the email looks like an attempt to give instructions" in lines

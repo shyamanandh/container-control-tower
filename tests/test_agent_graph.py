@@ -546,3 +546,32 @@ def test_the_sentences_the_code_adds_on_purpose_are_not_leaks_in_a_full_run(env)
     r = row(conn, run_email(graph, f"What are the charges so far on {boxes['in_yard']}?"))
     assert "This amount is the charge so far and may still grow." in r["text"]
     assert "fragment of the system prompt" not in str(r["state"].get("check"))
+
+
+def test_a_risk_alert_is_wrapped_by_code_with_greeting_and_sign_off(env):
+    conn, _, _, boxes, _ = env
+    graph, _ = make(env, FakeLLM(
+        reply=lambda f: "Dear Customer, " + faithful(f) + " Best regards, Terminal Team"))
+    text = row(conn, run_risk_alert(graph, boxes["in_yard"]))["text"]
+    assert text.startswith("Dear Customer,\n\nContainer ")
+    assert "\n\nBest regards,\nCustomer Support\n\n" in text
+    assert text.count("Dear Customer") == 1 and "Terminal Team" not in text
+    assert text.index("Best regards") < text.index(RISK_DISCLAIMER)  # sign-off, then the note
+
+
+def test_an_email_reply_is_not_wrapped(env):
+    conn, _, _, boxes, _ = env
+    graph, _ = make(env)
+    text = row(conn, run_email(graph, f"Where is {boxes['in_yard']}?"))["text"]
+    assert "Customer Support" not in text
+
+
+def test_a_risk_alert_without_the_end_date_goes_to_a_person(env):
+    conn, _, _, boxes, _ = env
+    no_date = ("Dear Customer, As of {t}, container {no} has been discharged from the vessel and "
+               "is in the yard. The chance of storage charges is higher than usual.")
+    graph, _ = make(env, FakeLLM(reply=lambda f: no_date.format(
+        t=f["as_of"], no=f["containers"][0]["container_no"])))
+    r = row(conn, run_risk_alert(graph, boxes["in_yard"]))
+    assert r["status"] == "needs_human" and r["route_reason"] == "check_failed"
+    assert "does not answer the question" in r["state"]["halt_detail"]

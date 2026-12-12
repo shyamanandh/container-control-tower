@@ -27,7 +27,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from agent import prompts, tools
-from agent.checks import ONGOING_SENTENCE, RISK_DISCLAIMER, has_ongoing_charge, self_check
+from agent.checks import (
+    ONGOING_SENTENCE,
+    RISK_DISCLAIMER,
+    has_ongoing_charge,
+    self_check,
+    wrap_alert,
+)
 from agent.decisions import (
     DecisionError,
     create_draft,
@@ -242,6 +248,8 @@ def make_nodes(deps: Deps) -> dict:
             out["check"] = {"ok": False, "problems": final.problems}
             out.update(_halt(state, "check_failed", "; ".join(final.problems)))
             return out
+        if state.get("trigger") == "risk_alert":
+            text = wrap_alert(text)  # fixed greeting and sign-off, added by code
         if any(p in text.lower() for p in RISK_PHRASES):  # fixed sentence, added by code
             text += f"\n\n{RISK_DISCLAIMER}"
         cited = [c["source"] for c in state.get("kb_chunks", []) if c.get("cited")]

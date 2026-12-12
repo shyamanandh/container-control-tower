@@ -724,3 +724,57 @@ def test_a_zero_total_with_free_time_still_running_is_still_blocked_without_the_
     report = self_check(E08_RUN1, e08_facts(), ["ZQAU7914260"], "charges")
     assert any("neither the remaining free days nor the date free time ends" in p
                for p in report.problems)
+
+
+# ------------------------------------------------------------- alert fix round (draft #12)
+def old_style_alert_facts():
+    """What draft #12 was built from: the charges-style facts, with no free-time fields."""
+    facts = alert_facts()
+    item = facts["containers"][0]
+    item.pop("free_time"), item.pop("still_in_yard", None)
+    item["charges"] = {"total": "0.00", "currency": "USD", "days_used": 3, "free_days": 4}
+    return facts
+
+
+def test_draft_12_is_blocked_even_when_the_facts_hold_no_free_time_fields():
+    # The stored row passed only because these facts gave the rule nothing to check against.
+    report = self_check(DRAFT_12, old_style_alert_facts(), ["HJWU1666458"], "risk_alert")
+    assert not report.ok
+    assert any("no free-time end date or days remaining" in p for p in report.problems)
+
+
+def test_an_alert_for_a_container_past_free_time_gets_no_risk_band():
+    from agent.facts import build_facts
+
+    results = {"HJWU1666458": {
+        "timeline": {"found": True, "direction": "import", "state": "discharged",
+                     "events": [{"event_type": "discharged", "timestamp": "2026-03-20T09:00:00"}]},
+        "free_time": {"ok": True, "free_days": 4, "days_used": 7, "free_days_remaining": 0,
+                      "free_time_ends_on": "2026-03-24", "free_time_expired": True,
+                      "ongoing": True},
+        "risk": {"available": True, "band": "higher than usual"}}}
+    item = build_facts("risk_alert", ["HJWU1666458"], results,
+                       datetime(2026, 3, 27, 9, 0))["containers"][0]
+    assert "risk" not in item and item["free_time"]["free_time_expired"] is True
+
+
+def test_the_alert_wrapper_adds_one_greeting_line_and_one_sign_off():
+    from agent.checks import wrap_alert
+
+    plain = "As of 2026-03-26 container X is in the yard. Free time ends on 2026-03-28."
+    want = f"Dear Customer,\n\n{plain}\n\nBest regards,\nCustomer Support"
+    assert wrap_alert(plain) == want
+    assert wrap_alert(f"Dear Customer, {plain}") == want  # the model's own greeting is replaced
+    assert wrap_alert(f"Dear customer,\n\n{plain}\n\nBest regards,\nTerminal Team") == want
+    assert wrap_alert(want) == want  # wrapping twice changes nothing
+
+
+def test_on_the_last_free_day_the_as_of_stamp_alone_does_not_state_the_end_date():
+    # as_of is 2026-03-26 and free time ends the same day: the stamp must not count as the date
+    facts = alert_facts(remaining=0, ends="2026-03-26")
+    stamp_only = ("Container HJWU1666458 is in the yard as of 2026-03-26 17:29. "
+                  "The chance of storage charges is higher than usual.")
+    assert not self_check(stamp_only, facts, ["HJWU1666458"], "risk_alert").ok
+    stated = ("Container HJWU1666458 is in the yard as of 2026-03-26 17:29. Free time ends on "
+              "2026-03-26. The chance of storage charges is higher than usual.")
+    assert self_check(stated, facts, ["HJWU1666458"], "risk_alert").ok
