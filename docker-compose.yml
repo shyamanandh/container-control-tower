@@ -1,14 +1,30 @@
+# Whole project in Docker:   docker compose up --build
+#   UI  http://127.0.0.1:8501     API  http://127.0.0.1:8000/docs
+# Everything is published on 127.0.0.1 only (this machine). There is no login.
+# Secrets come from .env at run time (never baked into an image). Without a .env the stack
+# still starts; the agent then cannot reach Gemini and sends every email to a human.
+
+x-app: &app
+  build: .
+  image: cct-app:local
+  env_file:
+    - path: .env
+      required: false
+  environment: &appenv
+    # Inside Docker the database is the service "db" on its own port 5432
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+
 services:
   db:
     image: postgres:16
-    container_name: cct-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cct}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cct_password}
       POSTGRES_DB: ${POSTGRES_DB:-cct}
     ports:
       # Host port 5433 (5432 is often taken by a local Postgres). Inside Docker it is still 5432.
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Runs only on the FIRST start (empty volume). To re-run: docker compose down -v
@@ -19,5 +35,58 @@ services:
       timeout: 5s
       retries: 10
 
+  # Runs once and exits. Fills an EMPTY database (simulate, load, validate, train, score,
+  # index). If the database already has data it changes nothing.
+  bootstrap:
+    <<: *app
+    command: ["python", "-m", "deploy.bootstrap"]
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - models:/app/models
+      - chroma:/app/chroma_db
+      - generated:/app/data/generated
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["python", "-m", "api"]
+    environment:
+      <<: *appenv
+      CCT_API_HOST: 0.0.0.0   # inside the container only; published on 127.0.0.1 below
+    ports:
+      - "127.0.0.1:${CCT_API_PORT:-8000}:8000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - models:/app/models
+      - chroma:/app/chroma_db
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/meta', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ui:
+    # The UI talks only to the API over HTTP, never to the database, so it gets no .env.
+    build: .
+    image: cct-app:local
+    command: ["python", "-m", "streamlit", "run", "ui/app.py", "--server.address", "0.0.0.0"]
+    environment:
+      CCT_API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${CCT_UI_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  models:
+  chroma:
+  generated:

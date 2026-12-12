@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cct
+          POSTGRES_PASSWORD: cct_password
+          POSTGRES_DB: cct
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cct -d cct"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: cct
+      POSTGRES_PASSWORD: cct_password
+      POSTGRES_DB: cct
+      # Database tests must FAIL here, never be skipped
+      CCT_REQUIRE_DB: "1"
+      # No secrets and no Gemini calls in CI: unit tests use a fake model.
+      GEMINI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install (CPU only, no PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          sed -i 's/^xgboost==/xgboost-cpu==/' requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Secrets scan (working tree)
+        run: python scripts/scan_secrets.py
+      - name: Tests
+        run: python -m pytest -q

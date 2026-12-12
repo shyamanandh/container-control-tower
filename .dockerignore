@@ -1,0 +1,21 @@
+# Secrets and local state never go into an image
+.env
+.env.*
+!.env.example
+.git
+.gitattributes
+.github
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+# Generated at first start by the bootstrap service
+data/generated
+chroma_db
+models
+# Not needed to run
+tests
+docs
+*.md
+!README.md

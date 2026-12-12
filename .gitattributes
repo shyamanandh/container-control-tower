@@ -1,0 +1,15 @@
+# Line endings: text files are LF in the repo (CI and Docker run on Linux).
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.sql text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.gitattributes text eol=lf
+*.png binary
+*.onnx binary

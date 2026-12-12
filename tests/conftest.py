@@ -1,3 +1,4 @@
+import os
 import uuid
 
 import psycopg
@@ -13,6 +14,15 @@ DB_FIXTURES = {"conn", "ro_conn", "ro_schema", "fresh_db", "mut_schema"}
 DATA_TABLES = ("draft_events, drafts, risk_scores, issues, events, containers, vessels, "
                "edi_files, yard_occupancy")
 AGENT_TABLES = "draft_events, drafts, risk_scores, issues"
+
+
+def skip_or_fail_without_db() -> None:
+    """No database: skip (local, fast tests only). In CI (CCT_REQUIRE_DB=1) FAIL instead, so a
+    broken database service can never turn into a green run with no database tests."""
+    message = "Postgres is not reachable (run: docker compose up -d db)"
+    if os.environ.get("CCT_REQUIRE_DB"):
+        pytest.fail(message, pytrace=False)
+    pytest.skip(message)
 
 
 def pytest_collection_modifyitems(items):
@@ -36,7 +46,7 @@ def conn():
     try:
         admin = db.connect()
     except psycopg.OperationalError:
-        pytest.skip("Postgres is not reachable (run: docker compose up -d db)")
+        skip_or_fail_without_db()
     schema = f"test_{uuid.uuid4().hex[:8]}"
     admin.execute(f"CREATE SCHEMA {schema}")
     connection = db.connect(schema)
@@ -56,7 +66,7 @@ def _new_schema():
     try:
         admin = db.connect()
     except psycopg.OperationalError:
-        pytest.skip("Postgres is not reachable (run: docker compose up -d db)")
+        skip_or_fail_without_db()
     name = f"test_{uuid.uuid4().hex[:8]}"
     admin.execute(f"CREATE SCHEMA {name}")
     connection = db.connect(name)

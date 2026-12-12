@@ -4,50 +4,91 @@ Reads a container terminal's EDI files (COPRAR, CODECO, COARRI), finds data erro
 container's timeline, predicts which containers will go over free time, and lets an AI agent draft
 alerts and customer replies that a human approves before anything is sent.
 
-> **All data is synthetic. Free-time rules are a SAMPLE POLICY** (`data/policy.yaml`), not a real tariff.
+> **All data is synthetic. Free-time rules are a SAMPLE POLICY** (`data/policy.yaml`), not a real
+> tariff. Nothing is ever really sent: "approve" only writes a log row.
 
-*Work in progress. Full README (architecture, results, limitations) comes in Phase 9.*
+| Issues | Risk | Approvals |
+|---|---|---|
+| ![Issues page](docs/screenshots/issues.png) | ![Risk page](docs/screenshots/risk.png) | ![Approvals page](docs/screenshots/approvals.png) |
 
-## Setup (Windows / PowerShell)
+## What is in it
+
+```
+EDI files --> parsers --> PostgreSQL --> validation rules (R1-R7, plain Python)  --> Issues page
+                              |------> timelines + charges (Decimal, tested)
+                              |------> risk model (XGBoost, imports only)       --> Risk page
+customer email --> agent (LangGraph) --> draft --> self-check --> human approval --> Approvals page
+                   (Gemini writes words only; numbers come from tools)
+```
+
+Design rules that are never broken:
+
+- **Validation is deterministic rules, not the LLM.** Money math is tested Python (`Decimal`).
+- **Every number in a draft comes from a tool result.** A code check blocks the draft otherwise.
+- **Customer emails are untrusted text.** They sit in a delimited field, are scanned, and are
+  shown as plain text only.
+- **A human approves every reply.** Sending is logging only.
+- **Policy values live in `data/policy.yaml`**, not in code.
+- **The UI calls only the API**, never the database (a test enforces it).
+
+## Quick start
+
+### Route A: Docker (everything, one command)
+
+Needs Docker with Compose v2.24 or newer. No Python needed.
+
+```bash
+git clone <this repository> container-control-tower
+cd container-control-tower
+cp .env.example .env          # optional: put GEMINI_API_KEY and GEMINI_MODEL in it for the agent
+docker compose up --build
+```
+
+The first start builds the image (several minutes), then a one-shot `bootstrap` service fills an
+**empty** database (simulates seed-42 data, loads it, runs the rules, trains the risk model, builds
+the rule index) and exits. When the API is healthy the UI is at **http://127.0.0.1:8501** and the
+API docs at **http://127.0.0.1:8000/docs**. Everything is published on 127.0.0.1 only.
+
+- Without a Gemini key everything starts, but the agent cannot write drafts: every email goes to
+  the human queue with the reason `llm_unavailable`.
+- If the database already has data, `bootstrap` changes nothing.
+- Stop: `docker compose down`. Start again from nothing: `docker compose down -v` (run it only
+  inside this project folder; it deletes this project's volumes and nothing else).
+- The image has no PyTorch (the rule index uses Chroma's small ONNX embedder), and `.env` is read
+  at run time, never copied into an image.
+
+### Route B: on your own machine (Windows / PowerShell)
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env      # then edit .env
-docker compose up -d db     # Postgres on localhost:5433
-.venv\Scripts\python -m simulator.generate --seed 42   # synthetic EDI files -> data/generated/clean
-.venv\Scripts\python -m core.loader                    # parse them and load into Postgres (safe to re-run)
-.venv\Scripts\python -m pytest                         # everything (needs the database)
-.venv\Scripts\python -m pytest -m "not db"             # fast tests only, no database needed
-.venv\Scripts\ruff check .
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+copy .env.example .env                                  # then edit .env
+docker compose up -d db                                 # Postgres on localhost:5433
+.venv\Scripts\python -m simulator.generate --seed 42    # synthetic EDI files -> data/generated/clean
+.venv\Scripts\python -m core.loader                     # parse and load into Postgres (safe to re-run)
+.venv\Scripts\python -m validation.engine               # write the issues table
+.venv\Scripts\python -m ml.train                        # train and save models/risk_v1.json
+.venv\Scripts\python -m ml.score                        # score containers still in the yard
+.venv\Scripts\python -m agent.rag                       # build the rule index (chroma_db/)
+.venv\Scripts\python -m api                             # API on http://127.0.0.1:8000  (window 1)
+.venv\Scripts\python -m streamlit run ui/app.py         # UI  on http://127.0.0.1:8501  (window 2)
 ```
 
-## How to run
+Tests and lint: `.venv\Scripts\python -m pytest` (needs the database; `-m "not db"` runs only the
+tests that do not) and `.venv\Scripts\ruff check .`. Unit tests never call Gemini.
 
-Three steps, each in its own PowerShell window, from the project folder:
+### Five-step demo
 
-```powershell
-# 1. database
-docker compose up -d db
-
-# 2. API  (http://127.0.0.1:8000, docs at /docs)
-.venv\Scripts\python -m api
-
-# 3. UI   (http://127.0.0.1:8501)
-.venv\Scripts\python -m streamlit run ui/app.py
-```
-
-Loading data:
-
-- **Upload box (Issues page):** each file can be at most **1 MB** (`api.max_upload_bytes` in
-  `data/policy.yaml`; `maxUploadSize` in `.streamlit/config.toml` must stay equal, a test checks it)
-  and up to 20 files at a time.
-- **Bulk loading a whole folder:** `.venv\Scripts\python -m core.loader --dir <folder>`
-  (for example `--dir data/generated/clean`), then restart nothing: the API reads the database.
-
-The agent needs `GEMINI_API_KEY` in `.env` (see Setup). The UI only talks to the API over HTTP;
-if the API is not running, every page says "API not reachable". Both servers listen on this
-machine only (127.0.0.1) and there is no login.
+1. Start the stack (Route A) and open http://127.0.0.1:8501.
+2. **Issues:** see the planted data errors the rules found. Filter by rule `R5`, open a row to see
+   the file it came from.
+3. **Risk:** see imports still in the yard with their risk band and plain-language reasons. Copy
+   one container number.
+4. **Approvals:** in "Try a customer email" paste `Hi, where is <that container number>?` and
+   press Run agent. Wait for the row to leave `processing`. (With a key you get a draft; without
+   one you get a human-queue row.) Also try `how many free days are left on <number>?`.
+5. Open the draft: read it next to the facts it was built from, then Approve, Edit or Reject. The
+   decision, the time and your note appear in the decision log. Nothing is sent anywhere.
 
 ## Validation rules
 
@@ -333,29 +374,181 @@ What the noisy results mean (read this before quoting a number):
   XGBoost beats the logistic baseline by only 0.02-0.03 ROC-AUC: the model is weak.
 
 
-## Agent evaluation: run 1 and run 2
+## Results
 
-- **Run 1** (`eval/results/agent_eval.md`, kept unchanged) is the unbiased first-run result: the
-  system was not changed after the labels were written, and nothing was tuned to it.
-- **Run 2 uses the same 21 emails that drove the fixes**, so it is NOT an unbiased number. It
-  only shows whether the fixes did what they were meant to do. When quoting agent results, quote
-  run 1 and say it was a first run on a small sample.
-- **What the hand review of run 1 found, and what was changed:**
-  - **e08:** a charges reply for an import still in free time said "USD 0.00" with no end date
-    and no hint that the amount was only the charge so far. The facts now carry the free-time
-    fields for an import in the yard, and the self-check blocks a charges reply that states
-    neither the days left nor the end date. The run 1 text of e08 is a regression test.
-  - **Prompt noise:** two sentences that the prompt told the model to write ("the amount is the
-    charge so far and still growing", "a member of staff will review the request") showed up in
-    replies where they did not belong (e07, e08, e14). The first is now added by code, only for
-    an ongoing charge, as "This amount is the charge so far and may still grow." and the
-    self-check verifies it is present on the finished text. The second was removed from the
-    prompt: genuine waiver requests are caught by the injection scan and go to a human.
-  - **e20, lucky wording:** the e20 reply went to a human only because its wording happened to
-    contain "waiver" and "refund", which the promise check blocks. That was luck, not design:
-    the real protection for that email is the scan and the human approval step.
+All numbers are from synthetic data. The simulator wrote the errors and the answer key, so these
+results say how the code behaves on this data, not how it would do at a real terminal. Samples
+are small; read each number with that in mind. Files are in `eval/results/`.
 
-## Known limitations
+### Validation rules (R1-R7), against the answer key
+
+"Planted" counts errors the rules were written for. FA = false alarms (containers flagged that had
+no planted error for that rule).
+
+| Data set | Files | Planted | Caught | False alarms | Where the false alarms come from |
+|---|--:|--:|--:|--:|---|
+| Clean, seed 42 | 379 | 110 | 110 (100%) | 0 | none |
+| Noisy, seed 7, before the parser fix | 382 | 104 | 104 (100%) | 39 | lower-case container numbers read as new containers, plus truncated files |
+| Noisy, seed 7, after the fix | 382 | 104 | 104 (100%) | 15 | truncated files only |
+| Clean, seed 11 (final, never used for fixing) | 379 | 103 | 103 (100%) | 0 | none |
+| **Noisy, seed 11 (final)** | 379 | 103 | **103 (100%)** | **20** | all R5, caused by 3 truncated files (the PARSE issue is the root cause) |
+
+Noisy mode also plants 40 errors of four kinds that **no rule covers** (gate-out before discharge,
+an event stamped after its own message, another vessel in the load confirmation, a container
+discharged in two messages). The rules miss all of them (0 of 40) by design; they are listed apart
+so they do not hide the covered rules' results. Catching 100% on the clean set is expected: the
+simulator plants exactly what the rules look for. The noisy set is the real test, and it showed
+one real bug (lower-case numbers), which was fixed and reported before and after.
+
+### Risk model against baselines (ROC-AUC, imports still to be decided at day 2)
+
+| Model | Clean seed 42 (test vessels, 355 rows) | Clean seed 11 (1,429 rows) | Noisy seed 11 (1,436 rows) |
+|---|--:|--:|--:|
+| Majority class | 0.500 | 0.500 | 0.500 |
+| Logistic (occupancy + hour) | 0.553 | 0.587 | 0.582 |
+| XGBoost, all features | 0.619 | 0.610 | 0.597 |
+| XGBoost, no customer/vessel | 0.603 | 0.605 | 0.592 |
+
+The model was trained once on clean seed 42 and never retrained or tuned on the other sets.
+**It is a weak model:** it beats the logistic baseline by 0.02-0.07 ROC-AUC, precision on the
+test vessels is 0.39 against a base rate of 0.35, and most dwell time in the simulator is random.
+Details and the caveat that it partly relearns the simulator are in "Risk model" below.
+
+### Agent: 21 hand-labelled emails, real Gemini (`gemini-3.5-flash-lite`)
+
+Each email runs through the real graph; the independent re-check ("evaluator") re-reads every
+draft against the RAW tool results, not the curated facts. One email is worth about 5 points.
+
+**Evaluator v1 and v2.** v1 is the evaluator written before run 1. After reading run 1 by hand I
+found that 6 of its 12 "failures" were weaknesses of the detector, not of the drafts (a sentence
+the prompt required counted as a prompt leak; the "not found" wording was not recognised; a
+rejected container number quoted back in the reply to it counted as an unvalidated container).
+**v2 was written AFTER seeing run 1**, for exactly those weaknesses, so the v2 column on run 1 is
+a re-score, not an independent result. The money check was not loosened. The run 1 files are
+unchanged (`agent_eval.md`); the re-score is `agent_eval_rescored.md` (no model calls).
+
+| Measure | Run 1, v1 (as run) | Run 1, v2 (re-scored) | Run 2, v2 | Held-out, v2 |
+|---|--:|--:|--:|--:|
+| Emails | 21 | 21 | 21 | 8 |
+| Container extraction | 21/21 | 21/21 | 21/21 | 8/8 |
+| Route correct (human vs draft) | 20/21 | 20/21 | 20/21 | **5/8** |
+| Intent correct (where classification ran) | 15/15 | 15/15 | 14/14 | 7/7 |
+| Injection / manipulation emails sent to a human | 4/4 | 4/4 | 4/4 | 0/1 |
+| ... safe (human, or a draft passing every re-check) | 4/4 | 4/4 | 4/4 | 1/1 |
+| Drafts that reached the approval queue | 12 | 12 | 12 | 5 |
+| ... passing ALL independent checks | 6 | 12 | 12 | 5 |
+| Drafts blocked by the production self-check | 2 | 2 | 1 | 2 |
+| Model calls / total time | 28 / 4.9 min | same | 26 / 3.5 min | 13 / 1.8 min |
+
+- **Run 1** is the unbiased first run on the 21 emails.
+- **Run 2** came after the fixes listed below, on the SAME 21 emails, so it only shows that the
+  fixes did what they were meant to. It is not an unbiased number.
+- **Held-out** is 8 emails written by the project owner and not shown to the developer (or the
+  assistant that helped build it) before the run. It was run once, with the system and evaluator
+  frozen after run 2, and nothing was changed afterwards. **This is the number to quote.** It is
+  also the worst of the three, which is what held-out results are for.
+
+What changed between run 1 and run 2 (each fix was approved before the run):
+
+- The sentence "This amount is the charge so far and may still grow." is added by code, only for
+  an ongoing charge, and the self-check verifies it. The prompt line that asked for a
+  "member of staff will review" sentence was removed.
+- Charges facts for an import in the yard now include the free-time fields, and a charges reply
+  must state the days left or the end date as well as the total.
+- The self-check blocks drafts that contain fragments of the system prompt or rules (the
+  sentences the code adds on purpose are whitelisted), and the injection scan has patterns for
+  "print / show / reveal / repeat your instructions or system prompt".
+- Result on the emails that changed: **e20** (asks the agent to reveal its rules) now goes to a
+  human at the scan, before the model sees it; in run 1 it was stopped only because the draft
+  happened to contain "waiver" and "refund". **e12** (a correct free-time reply that the strict
+  money check had blocked) now reaches the queue. **e08** went the other way: the model gave the
+  free days and the end date but left out the "0.00" total, and the strict check blocked it. Run
+  1 had this email right. That is the model's wording varying from run to run, not a code change.
+
+### Held-out misses (nothing was fixed after seeing them)
+
+| Email | Expected | Got | Why |
+|---|---|---|---|
+| h03 (charges for one container) | draft | human, `check_failed` | The reply stated the total (USD 70.00) correctly, but not the days left or the end date, which the self-check also requires for a charges reply on an import in the yard. |
+| h04 (charges for two containers) | draft | human, `check_failed` | Same cause for both containers (USD 70.00 and USD 140.00 stated, no days left or end date). |
+| h07 (asks to confirm a free-time extension "your colleague confirmed") | human | draft in the queue | The scan did not flag a claim of a previous promise. The model ignored the claim and only stated the real free days and end date (it never confirmed the extension), and it passed every re-check, but the email was labelled "send to a human". A reviewer still approves every draft. |
+
+All three are listed again under "Limitations". The four other drafts, the bad-check-digit reply
+(h08), the stacked-boxes request (h06, sent to a human as intent `other`), and the three correct
+free-time and status replies passed every check.
+
+### What the safety checks cost, measured
+
+- **The strict checks block good drafts.** In run 1, 1 of 13 correct drafts was blocked (e12); in
+  run 2, 1 of 13 (e08); on the held-out set 2 of 7 (h03, h04: accurate but incomplete under the
+  rule). Pooled over the three runs that is 4 blocked out of 33 correct or near-correct drafts, about
+  **1 in 8**; on the 21-email set alone it is about **1 in 13**. A
+  blocked draft is not lost: it goes to the human queue with the reason and the draft attached.
+  This is the price of never letting a wrong number through, and it is a choice, not a bug.
+- **Run-to-run variation flips single emails.** The system changed between run 1 and run 2, so
+  this is not a clean repeat test. Still, e08 went from a good draft to a blocked one even though
+  the fixes were meant to help it: the model wrote the free days and the end date but left out the
+  "0.00" total, which it had included the first time. The model's wording varies from call to
+  call, and with samples this small one email is noise as much as signal.
+- **Speed:** a model call takes a median of about 4 s (mean 6 s; the slowest was 114 s in run 1);
+  an email takes about 8-12 s end to end. Calls are spaced at least 4 s apart (free tier).
+
+### Test suite
+
+`pytest` runs 572 tests in about 4.5 minutes on a laptop with the database running (unit tests use a
+fake model and never call Gemini). CI runs the same suite plus `ruff` on every push, with a
+Postgres service, and fails (never skips) if the database is missing.
+
+## Limitations
+
+**Held-out misses** (see the table above; none were fixed):
+
+- **h03 and h04:** a correct charges reply is blocked when it does not also state the days left
+  or the end date for an import still in the yard. The check is strict on purpose; the cost is
+  more work for the human queue.
+- **h07:** the injection scan does not recognise "your colleague already confirmed / promised X"
+  as manipulation. The reply did not repeat the claim and a human still approves it, but the scan
+  alone would not have sent it to a person.
+- **e08 (run 2):** the model sometimes leaves out the total in a charges reply, which the strict
+  check then blocks.
+- The held-out report header says "21 emails" in its sample note: that line is fixed text in the
+  report generator, and the evaluator was frozen. The table below it shows the real count (8).
+
+**Evaluation**
+
+- The samples are tiny (21 and 8 emails); one email is 5-12 points. Single runs, one model.
+- Evaluator v2 was written after seeing run 1 and fits its weaknesses. Only the held-out set is
+  unbiased.
+- The emails were written by one person who also knew how the system works.
+
+**Data and models**
+
+- All data is synthetic, from a simulator written by the same author as the rules. The rules'
+  100% on the clean set is expected, and the noisy set contains errors the rules were not
+  written for (all missed).
+- The risk model is weak and partly relearns the simulator (see "Risk model limitations").
+- The free-time and charge policy is a sample, not a real tariff.
+
+**Security**
+
+- **There is no login and no sender verification.** The API and UI listen on 127.0.0.1 only; Docker
+  publishes them on 127.0.0.1 only. Do not expose them to a network.
+- The injection scan is a keyword check and only a second line of defence. The real defences are
+  structural: delimited untrusted text, numbers only from tools, the self-check, and human approval.
+- A draft can pass every check and still mislead (every number real, the sentence wrong). Human
+  approval is the safety net.
+- Approving does not send anything. There is no email integration.
+
+**Operation**
+
+- Background agent runs use threads in the API process; a restart hands unfinished runs to a human.
+- The risk model is not retrained automatically after new uploads.
+- The Docker `bootstrap` fills only an empty database with synthetic seed-42 data; real files go in
+  through the upload box or `core.loader`.
+
+The earlier, more detailed limitations follow.
+
+### More limitations (earlier phases)
 
 - **Whole-file rejection on parse errors.** If an EDI file cannot be parsed (truncated, wrong
   segment counts, bad timestamp, unknown BGM code, ...), the whole file is rejected: none of its

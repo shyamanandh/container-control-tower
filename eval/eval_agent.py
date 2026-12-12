@@ -560,10 +560,13 @@ def main() -> None:
     ap.add_argument("--name", default="agent_eval_run2",
                     help="output name under eval/results (run 1 is agent_eval and is never "
                          "overwritten by default)")
+    ap.add_argument("--emails", default=None, help="a different test-email file (held-out set)")
     args = ap.parse_args()
     if args.name == "agent_eval":
         raise SystemExit("agent_eval is the reported first run; choose another --name")
-    meta, records = evaluate(load_test_emails(), resume=args.resume)
+    meta, records = evaluate(
+        load_test_emails(Path(args.emails)) if args.emails else load_test_emails(),
+        resume=args.resume)
     out = write_report(args.name, meta, records)
     print(f"\nwrote {out} ({meta['total_seconds'] / 60:.1f} min)")
 
