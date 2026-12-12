@@ -54,7 +54,15 @@ def main() -> None:
         with db.connect() as conn:
             print(f"bootstrap: scored {len(score.score_live(conn))} containers in the yard")
     if not rag.STORE_DIR.exists() or not any(rag.STORE_DIR.iterdir()):
-        print(f"bootstrap: indexed {rag.build_store()} rule chunks")
+        for attempt in range(1, 6):  # the first run downloads the small embedding model
+            try:
+                print(f"bootstrap: indexed {rag.build_store()} rule chunks")
+                break
+            except Exception as exc:  # network trouble: wait and try again
+                if attempt == 5:
+                    raise
+                print(f"bootstrap: indexing failed ({type(exc).__name__}), retrying")
+                time.sleep(15)
     print("bootstrap: done")
 
 

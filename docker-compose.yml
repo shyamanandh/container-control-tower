@@ -47,6 +47,7 @@ services:
       - models:/app/models
       - chroma:/app/chroma_db
       - generated:/app/data/generated
+      - cache:/home/app/.cache
     restart: "no"
 
   api:
@@ -63,6 +64,7 @@ services:
     volumes:
       - models:/app/models
       - chroma:/app/chroma_db
+      - cache:/home/app/.cache
     healthcheck:
       test: ["CMD", "python", "-c",
              "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/meta', timeout=3)"]
@@ -90,3 +92,4 @@ volumes:
   models:
   chroma:
   generated:
+  cache:

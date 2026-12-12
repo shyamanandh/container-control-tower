@@ -13,12 +13,11 @@ RUN sed -i 's/^xgboost==/xgboost-cpu==/' requirements.txt \
     && (pip list 2>/dev/null | grep -iE "^(torch|nvidia|sentence)" && exit 1 || true)
 
 COPY --chown=app:app . .
-# Folders the bootstrap fills; named volumes copy this ownership on first use.
-RUN mkdir -p models chroma_db data/generated && chown -R app:app models chroma_db data/generated
+# Folders the bootstrap fills; named volumes copy this ownership on first use. The small ONNX
+# embedding model (about 80 MB) is downloaded on first start into the cache volume.
+RUN mkdir -p models chroma_db data/generated /home/app/.cache \
+    && chown -R app:app models chroma_db data/generated /home/app/.cache
 USER app
-
-# Download the small ONNX embedding model now, so the container needs no download at run time.
-RUN python -c "from chromadb.utils.embedding_functions import DefaultEmbeddingFunction as D; D()(['x'])"
 
 EXPOSE 8000 8501
 CMD ["python", "-m", "api"]

@@ -54,7 +54,8 @@ API docs at **http://127.0.0.1:8000/docs**. Everything is published on 127.0.0.1
 - If the database already has data, `bootstrap` changes nothing.
 - Stop: `docker compose down`. Start again from nothing: `docker compose down -v` (run it only
   inside this project folder; it deletes this project's volumes and nothing else).
-- The image has no PyTorch (the rule index uses Chroma's small ONNX embedder), and `.env` is read
+- The image has no PyTorch (the rule index uses Chroma's small ONNX embedder, downloaded once on first start, so the
+  first start needs internet), and `.env` is read
   at run time, never copied into an image.
 
 ### Route B: on your own machine (Windows / PowerShell)
