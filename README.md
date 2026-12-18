@@ -46,6 +46,7 @@ Design rules that are never broken:
 ## Results (all on synthetic data)
 
 | What | Result |
+|---|---|
 | Rules, clean data (seed 42) | caught 110 of 110 planted errors, 0 false alarms |
 | Rules, noisy data (seed 11) | caught 103 of 103 covered errors; 20 false alarms, all caused by 3 truncated files; 0 of 40 errors that no rule covers were found (by design) |
 | Risk model | ROC-AUC 0.619 vs 0.553 for a simple baseline (0.610 vs 0.587 and 0.597 vs 0.582 on a second seed, clean and noisy). 0.5 is guessing, so **the model is weak** |
