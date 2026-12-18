@@ -43,7 +43,6 @@ Design rules that are never broken:
 ## Results (all on synthetic data)
 
 | What | Result |
-|---|---|
 | Rules, clean data (seed 42) | caught 110 of 110 planted errors, 0 false alarms |
 | Rules, noisy data (seed 11) | caught 103 of 103 covered errors; 20 false alarms, all caused by 3 truncated files; 0 of 40 errors that no rule covers were found (by design) |
 | Risk model | ROC-AUC 0.619 vs 0.553 for a simple baseline (0.610 vs 0.587 and 0.597 vs 0.582 on a second seed, clean and noisy). 0.5 is guessing, so **the model is weak** |
@@ -56,7 +55,7 @@ The simulator wrote both the data and the answer key, and the samples are small 
 ## Try it
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/container-control-tower.git
+git clone https://github.com/shyamanandh/container-control-tower.git
 cd container-control-tower
 cp .env.example .env        # a Gemini key is optional (without one, every email goes to a person)
 docker compose up --build
@@ -94,6 +93,4 @@ Python 3.12, PostgreSQL 16, FastAPI, Streamlit, XGBoost, LangGraph, Gemini (free
 
 ## More
 
-Full details (rules, charge maths, model, agent, API, every result table and limitation): [docs/DETAILS.md](docs/DETAILS.md).
-
-Designed by Shyam and built with the help of an AI coding assistant. He reviewed, tested and evaluated the work.
+Designed by Me and built with the help of an AI coding assistant. 
