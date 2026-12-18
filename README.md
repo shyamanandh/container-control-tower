@@ -5,8 +5,11 @@ An AI assistant for a container terminal. It finds data errors, works out storag
 > **All data is synthetic, and the charge rules are a sample policy** (`data/policy.yaml`), not a real tariff.
 
 
-| [Overview](docs/screenshots/overview.png) | ![Issues](docs/screenshots/issues.png) |
-| [Risk](docs/screenshots/risk.png) | ![Approvals](docs/screenshots/approvals.png) |
+| Overview | Issues |
+|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![Issues](docs/screenshots/issues.png) |
+| **Risk** | **Approvals** |
+| ![Risk](docs/screenshots/risk.png) | ![Approvals](docs/screenshots/approvals.png) |
 
 ## The problem
 
